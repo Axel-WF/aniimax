@@ -97,14 +97,18 @@ pub struct ProductionItem {
 /// The priority and currency name for a season's points (see [`SeasonTerms::points`]).
 pub const SEASON_POINTS: &str = "season_points";
 
-/// A season item's terms, e.g. for the Harvest Moon Festival an Umbral Hot Pot sells for 2150
-/// coins and 8 points, and a Moondew Radish's seeds cost 4 Moonray Wheat. Season orders pay out
-/// far more of the season currency than seeds cost, so plans treat it as unlimited and only
-/// report what the seeds take.
+/// A season item's terms, e.g. during Starfrost Ode a Pine Needle Ginger Tea sells for 3190 coins
+/// and counts 20 Joy Points, and a batch of Frostpine seeds costs 4 Frostbell Fruit and counts 2.
+/// Season orders pay out far more of the season currency than seeds cost, so plans treat it as
+/// unlimited and only report what the seeds take.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct SeasonTerms {
-    /// Season points per unit sold, on top of its coins.
+    /// Season points per unit obtained, on top of its coins: every season item counts once when
+    /// it's made (a crop harvested, a dish cooked), whether it's then sold or used in another
+    /// recipe. Selling adds nothing.
     pub points: f64,
+    /// Season points for buying one batch of a season crop's seeds; 0 for anything else.
+    pub seed_points: f64,
     /// Season currency the seeds for one batch cost; 0 for anything that isn't a season crop.
     pub seed_cost: f64,
     /// The most season currency a day the player can spend on seeds, or `None` for no limit. The
@@ -113,16 +117,43 @@ pub struct SeasonTerms {
 }
 
 impl ProductionItem {
-    /// What one unit sold earns of `currency`: its sell value if it sells for that, or its season
-    /// points for [`SEASON_POINTS`].
+    /// What one unit sold earns of `currency`: its sell value if it sells for that. Season points
+    /// come with making an item, not selling it (see [`ProductionItem::made_per_batch`]).
     pub fn earns(&self, currency: &str) -> f64 {
-        if currency == SEASON_POINTS {
-            self.season.map_or(0.0, |s| s.points)
-        } else if self.sell_currency == currency {
+        if self.sell_currency == currency {
             self.sell_value
         } else {
             0.0
         }
+    }
+
+    /// What one batch of this recipe makes of `resource` besides its item: its byproduct (e.g.
+    /// `"Wood Blocks"`), or for [`SEASON_POINTS`] the points of everything it yields plus its
+    /// seeds'. 0 for anything else.
+    pub fn made_per_batch(&self, resource: &str) -> f64 {
+        if resource == SEASON_POINTS {
+            return self.season.map_or(0.0, |s| s.points * self.yield_amount as f64 + s.seed_points);
+        }
+        match &self.byproduct {
+            Some((name, amount)) if name == resource => *amount as f64,
+            _ => 0.0,
+        }
+    }
+}
+
+/// A season crop grown in Woodland yields the Wood Blocks of the best Woodland recipe the player
+/// can grow: "the amount of the byproduct Wood Block produced by this formula will match the
+/// amount produced by the highest-level formula available for the Woodland currently being used"
+/// (Starfrost Ode's Frostpine, 122 on a level-6 Woodland, checked in game). Plans go by the
+/// player's highest Woodland level.
+pub fn set_season_wood_blocks(items: &mut [ProductionItem], woodland_level: u32) {
+    let best = items
+        .iter()
+        .filter(|i| i.facility == "Woodland" && i.season.is_none() && i.facility_level <= woodland_level)
+        .filter_map(|i| i.byproduct.as_ref().filter(|(name, _)| name == "Wood Blocks").map(|(_, amount)| *amount))
+        .max();
+    for item in items.iter_mut().filter(|i| i.facility == "Woodland" && i.season.is_some()) {
+        item.byproduct = best.map(|amount| ("Wood Blocks".to_string(), amount));
     }
 }
 

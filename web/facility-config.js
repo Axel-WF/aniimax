@@ -13,20 +13,20 @@
 // `unlocks` maps each facility level to the RV (Homeland) level that unlocks it. `counts[i]` is how
 // many of the facility you can place at RV level i + 1; an RV level past the end of the list keeps
 // the last count. Simple mode uses both (see `simpleSetup`). Counts are confirmed in game up to RV
-// level 19 for the facilities listed below. Past the last confirmed RV entry, each facility keeps
-// its last count. Farmland, Woodland and Mine continue to follow the game's established pattern.
+// level 19; RV 20 to 25 follow the game's data files (aniimoguide, build 1.2.4157649), with the RV
+// 25 card checked in game. Past the last RV entry, each facility keeps its last count.
 export const FACILITIES = [
     {
         name: 'Farmland', slug: 'farmland', defaultCount: 1, category: 'Materials',
         unlocks: { 1: 1, 2: 2, 3: 5, 4: 7, 5: 9, 6: 12, 7: 16, 8:21 },
-        counts: [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 40, 40, 42],
+        counts: [4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 40, 40, 42, 42, 44],
         tooltip: "Lv.1: Wheat&#10;Lv.2: Potato, Quick Wheat&#10;Lv.3: Rice, Soybean&#10;Lv.4: Rose, Cotton, Quick Potato&#10;Lv.5: Strawberry, Lavender, Sugarcane&#10;Lv.6: Ginseng, Grape, Premium Wheat, Quick Rice&#10;Lv.7: Cranberry, Agave, Quick Strawberry&#10;Lv.8: Sorghum, Premium Potato, Quick Agave"
     },
     {
         name: 'Woodland', slug: 'woodland', defaultCount: 1, category: 'Materials',
-        unlocks: { 1: 2, 2: 4, 3: 7, 4: 11, 5: 14, 6: 18 },
-        counts: [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 20, 20, 21],
-        tooltip: "Lv.1: Willow Wood&#10;Lv.2: Bamboo, Lemon&#10;Lv.3: Cherry Blossom, Apple, Maple Syrup, Quick Bamboo&#10;Lv.4: Palm Bark, Chestnut, Walnut, Quick Lemon&#10;Lv.5: Natural Rubber, Coconut, Quick Maple Syrup&#10;Lv.6: Cocoa, Orange Flower, Quick Coconut&#10;Also yields Wood Blocks."
+        unlocks: { 1: 2, 2: 4, 3: 7, 4: 11, 5: 14, 6: 18, 7: 23 },
+        counts: [0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 20, 20, 21, 21, 22],
+        tooltip: "Lv.1: Willow Wood&#10;Lv.2: Bamboo, Lemon&#10;Lv.3: Cherry Blossom, Apple, Maple Syrup, Quick Bamboo&#10;Lv.4: Palm Bark, Chestnut, Walnut, Quick Lemon&#10;Lv.5: Natural Rubber, Coconut, Quick Maple Syrup&#10;Lv.6: Cocoa, Orange Flower, Quick Coconut&#10;Lv.7: Coffee Cherries, Starfruit, Quick Cocoa&#10;Also yields Wood Blocks."
     },
     {
         name: 'Mine', slug: 'mine', defaultCount: 1, category: 'Materials', hasWorker: true, ability: 'Earth', personality: 'Playful',
@@ -42,21 +42,21 @@ export const FACILITIES = [
     },
     {
         name: 'Tidewhisper Sandcastle', slug: 'tidewhisper-sandcastle', defaultCount: 0, category: 'Aniimo Materials', hasWorker: true, ability: 'Leisure', personality: 'Judicious',
-        unlocks: { 1: 5, 2: 8, 3: 13, 4:20, 5:22 },
-        counts: [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Sea Salt&#10;Lv.2: Quick Sea Salt&#10;Lv.3: Pearl (Warm recommended)&#10;Lv.4: Quick Pearl&#10;Lv.5: Sweet Cone (Freeze recommended)"
+        unlocks: { 1: 5, 2: 8, 3: 13, 4: 20, 5: 22, 6: 23, 7: 24, 8: 25 },
+        counts: [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3],
+        tooltip: "Lv.1: Sea Salt&#10;Lv.2: Quick Sea Salt&#10;Lv.3: Pearl (Warm recommended)&#10;Lv.4: Quick Pearl&#10;Lv.5: Sweet Cone (Freeze recommended)&#10;Lv.6: Quick Sweet Cone (Freeze recommended)&#10;Lv.7: Shimmering Conch Shards&#10;Lv.8: Quick Shimmering Conch Shards"
     },
     {
         name: 'Dewy House', slug: 'dewy-house', defaultCount: 0, category: 'Aniimo Materials', hasWorker: true, ability: 'Leisure', personality: 'Instinctive',
-        unlocks: { 1: 6, 2: 11 },
+        unlocks: { 1: 6, 2: 11, 3: 24 },
         counts: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Aromathyst&#10;Lv.2: Quick Aromathyst"
+        tooltip: "Lv.1: Aromathyst&#10;Lv.2: Quick Aromathyst&#10;Lv.3: Honey"
     },
     {
         name: 'Nimbus Bed', slug: 'nimbus-bed', defaultCount: 0, category: 'Aniimo Materials', hasWorker: true, ability: 'Leisure', personality: 'Judicious',
-        unlocks: { 1: 10, 2: 13, 3: 16 },
-        counts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Wool&#10;Lv.2: Quick Wool&#10;Lv.3: Petals"
+        unlocks: { 1: 10, 2: 13, 3: 16, 4: 24 },
+        counts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 3],
+        tooltip: "Lv.1: Wool&#10;Lv.2: Quick Wool&#10;Lv.3: Petals&#10;Lv.4: Quick Petals"
     },
     {
         name: 'Starfall Hammock', slug: 'starfall-hammock', defaultCount: 0, category: 'Aniimo Materials', hasWorker: true, ability: 'Leisure', personality: 'Faithful',
@@ -67,7 +67,7 @@ export const FACILITIES = [
     {
         name: 'Floral Windmill', slug: 'floral-windmill', defaultCount: 0, category: 'Aniimo Materials', hasLevels: false, hasWorker: true, ability: 'Leisure', personality: 'Nimble',
         unlocks: { 1: 18 },
-        counts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1],
+        counts: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 2],
         tooltip: "Scales, Quick Scales (need Adequate)"
     },
     {
@@ -90,9 +90,9 @@ export const FACILITIES = [
     },
     {
         name: 'Carousel Mill', slug: 'carousel-mill', defaultCount: 1, category: 'Materials Processing', hasWorker: true, ability: 'Wind', personality: 'Tenacious',
-        unlocks: { 1: 2, 2: 5, 3: 9, 4: 13, 5: 16, 6: 18, 7:21 },
+        unlocks: { 1: 2, 2: 5, 3: 9, 4: 13, 5: 16, 6: 18, 7: 21, 8: 23 },
         counts: [0, 1, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Wheatmeal&#10;Lv.2: Tofu, Milled Rice&#10;Lv.3: Lavender Powder&#10;Lv.4: Rice Drink, Ginseng Powder&#10;Lv.5: Refined Flour, Coconut Oil&#10;Lv.6: Cocoa Powder, Coconut Milk, Pearl Powder&#10;Lv.7: Sorghum Flour, Gold Dust, Bright Silver Powder"
+        tooltip: "Lv.1: Wheatmeal&#10;Lv.2: Tofu, Milled Rice&#10;Lv.3: Lavender Powder&#10;Lv.4: Rice Drink, Ginseng Powder&#10;Lv.5: Refined Flour, Coconut Oil&#10;Lv.6: Cocoa Powder, Coconut Milk, Pearl Powder&#10;Lv.7: Sorghum Flour, Gold Dust, Bright Silver Powder&#10;Lv.8: Ground Coffee, Shimmering Conch Sand"
     },
     {
         name: 'Crafting Table', slug: 'crafting-table', defaultCount: 1, category: 'Materials Processing', hasWorker: true, ability: 'Artisanship', personality: 'Judicious',
@@ -102,51 +102,51 @@ export const FACILITIES = [
     },
     {
         name: 'Claw Game Cooker', slug: 'claw-game-cooker', defaultCount: 1, category: 'Materials Processing', hasWorker: true, ability: 'Fire', personality: 'Practical',
-        unlocks: { 1: 4, 2: 5, 3: 7, 4: 9, 5: 12, 6: 16, 7: 19 },
+        unlocks: { 1: 4, 2: 5, 3: 7, 4: 9, 5: 12, 6: 16, 7: 19, 8: 23 },
         counts: [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Bread, Premium Bread&#10;Lv.2: Roasted Soybeans&#10;Lv.3: Maple Candy Roasted Potatoes, Apple Tart, Rose Shortbread&#10;Lv.4: Lavender Cookies, Apple Candy&#10;Lv.5: Grape Candy, Caramel Nut Chips&#10;Lv.6: Maple Candy Star, Coconut Cookie&#10;Lv.7: Flower Bread, Berry Chocolate Coconut Pudding, Premium Berry Chocolate Coconut Pudding"
+        tooltip: "Lv.1: Bread, Premium Bread&#10;Lv.2: Roasted Soybeans&#10;Lv.3: Maple Candy Roasted Potatoes, Apple Tart, Rose Shortbread&#10;Lv.4: Lavender Cookies, Apple Candy&#10;Lv.5: Grape Candy, Caramel Nut Chips&#10;Lv.6: Maple Candy Star, Coconut Cookie&#10;Lv.7: Flower Bread, Berry Chocolate Coconut Pudding, Premium Berry Chocolate Coconut Pudding&#10;Lv.8: Cocoa Sorghum Cookies, Honey Coffee Bread, Starfruit Bread"
     },
     {
         name: 'Jukebox Dryer', slug: 'jukebox-dryer', defaultCount: 1, category: 'Materials Processing', hasWorker: true, ability: 'Dark', personality: 'Nimble',
-        unlocks: { 1: 4, 2: 5, 3: 7, 4: 10, 5: 12, 6: 14, 7: 18, 8:21 },
+        unlocks: { 1: 4, 2: 5, 3: 7, 4: 10, 5: 12, 6: 14, 7: 18, 8: 21, 9: 23 },
         counts: [0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Potato Chips&#10;Lv.2: Dried Lemon Slices&#10;Lv.3: Dried Cherry Blossom, Dried Bean Curd&#10;Lv.4: Dried Apple Slices, Dried Strawberries&#10;Lv.5: Nuts, Dried Ginseng&#10;Lv.6: Dried Grapes, Shredded Coconut&#10;Lv.7: Dried Cranberries, Dried Flowers&#10;Lv.8: Dried Orange Flower, Agave Fiber"
+        tooltip: "Lv.1: Potato Chips&#10;Lv.2: Dried Lemon Slices&#10;Lv.3: Dried Cherry Blossom, Dried Bean Curd&#10;Lv.4: Dried Apple Slices, Dried Strawberries&#10;Lv.5: Nuts, Dried Ginseng&#10;Lv.6: Dried Grapes, Shredded Coconut&#10;Lv.7: Dried Cranberries, Dried Flowers&#10;Lv.8: Dried Orange Flower, Agave Fiber&#10;Lv.9: Coffee Beans, Dried Starfruit"
     },
     {
         name: 'Simmering Pot', slug: 'simmering-pot', defaultCount: 0, category: 'Materials Processing', hasWorker: true, ability: 'Fire', personality: 'Tenacious',
-        unlocks: { 1: 5, 2: 7, 3: 9, 4: 12, 5: 15, 6: 18, 7:21 },
+        unlocks: { 1: 5, 2: 7, 3: 9, 4: 12, 5: 15, 6: 18, 7: 21, 8: 23 },
         counts: [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Plain Rice Porridge&#10;Lv.2: Rose Concentrate&#10;Lv.3: Rock Candy, Strawberry Jam, Maple Candy Apple Jam&#10;Lv.4: Chestnut Puree, Grape Jam, Ginseng Porridge&#10;Lv.5: Maple Sugar Chunk, Malt Sugar&#10;Lv.6: Cocoa Spread, Cranberry Jam, Agave Syrup&#10;Lv.7: Potato Starch, Sorghum Porridge, Orange Flower Syrup"
+        tooltip: "Lv.1: Plain Rice Porridge&#10;Lv.2: Rose Concentrate&#10;Lv.3: Rock Candy, Strawberry Jam, Maple Candy Apple Jam&#10;Lv.4: Chestnut Puree, Grape Jam, Ginseng Porridge&#10;Lv.5: Maple Sugar Chunk, Malt Sugar&#10;Lv.6: Cocoa Spread, Cranberry Jam, Agave Syrup&#10;Lv.7: Potato Starch, Sorghum Porridge, Orange Flower Syrup&#10;Lv.8: Crystal Jelly, Mocha Sauce, Starfruit Jam"
     },
     {
         name: 'Phonolfactory Table', slug: 'phonolfactory-table', defaultCount: 0, category: 'Materials Processing', hasWorker: true, ability: 'Perfumery', personality: 'Instinctive',
-        unlocks: { 1: 6, 2: 7, 3: 10, 4: 14, 5: 17, 6: 19, 7:22 },
+        unlocks: { 1: 6, 2: 7, 3: 10, 4: 14, 5: 17, 6: 19, 7: 22, 8: 24 },
         counts: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Bamboo Joss Stick&#10;Lv.2: Rose Incense, Cherry Incense&#10;Lv.3: Lavender Incense, Lemon Incense, Advanced Lemon Incense&#10;Lv.4: Herbal Ginseng Aroma&#10;Lv.5: Soap, Premium Soap&#10;Lv.6: Orange Flower Incense, Mixed Perfume, Lotion, Premium Mixed Perfume&#10;Lv.7: Coconut Milk Lotion, Orange Flower Skin Balm, Gold Dust Sachet"
+        tooltip: "Lv.1: Bamboo Joss Stick&#10;Lv.2: Rose Incense, Cherry Incense&#10;Lv.3: Lavender Incense, Lemon Incense, Advanced Lemon Incense&#10;Lv.4: Herbal Ginseng Aroma&#10;Lv.5: Soap, Premium Soap&#10;Lv.6: Orange Flower Incense, Mixed Perfume, Lotion, Premium Mixed Perfume&#10;Lv.7: Coconut Milk Lotion, Orange Flower Skin Balm, Gold Dust Sachet&#10;Lv.8: Honey Balm, Shimmering Conch Powder"
     },
     {
         name: 'Bouncy Brew Keg', slug: 'bouncy-brew-keg', defaultCount: 0, category: 'Materials Processing', hasWorker: true, ability: 'Water', personality: 'Energetic',
-        unlocks: { 1: 6, 2: 9, 3: 13, 4: 17, 5: 19, 6:22},
+        unlocks: { 1: 6, 2: 9, 3: 13, 4: 17, 5: 19, 6: 22, 7: 25 },
         counts: [0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2],
-        tooltip: "Lv.1: Wheat Tea, Toasted Rice Green Tea&#10;Lv.2: Potato Kvass, Strawberry Juice, Apple Juice, Sugarcane Juice&#10;Lv.3: Grape Juice, Ginseng Water, Grape Lemon Drink, Walnut Milk&#10;Lv.4: Cranberry Juice, Coconut Cooler&#10;Lv.5: Agave Drink, Hot Cocoa, Coconut Cocoa, Orange Flower Dew&#10;Lv.6: Red Sorghum Rice Drink, Cocoa Sweet Cone, Sugar Core Sweet Cone"
+        tooltip: "Lv.1: Wheat Tea, Toasted Rice Green Tea&#10;Lv.2: Potato Kvass, Strawberry Juice, Apple Juice, Sugarcane Juice&#10;Lv.3: Grape Juice, Ginseng Water, Grape Lemon Drink, Walnut Milk&#10;Lv.4: Cranberry Juice, Coconut Cooler&#10;Lv.5: Agave Drink, Hot Cocoa, Coconut Cocoa, Orange Flower Dew&#10;Lv.6: Red Sorghum Rice Drink, Cocoa Sweet Cone, Sugar Core Sweet Cone&#10;Lv.7: Honey Starfruit Juice, Iced Americano, Mocha Cone"
     },
     {
         name: 'Blazing Stove', slug: 'blazing-stove', defaultCount: 0, category: 'Materials Processing', hasWorker: true, ability: 'Fire', personality: 'Nimble',
-        unlocks: { 1: 8, 2: 10, 3: 13, 4: 16, 5: 18, 6:22 },
+        unlocks: { 1: 8, 2: 10, 3: 13, 4: 16, 5: 18, 6: 22, 7: 24 },
         counts: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Soy Sauce Fried Rice, Creamy Potato Soup, Cherry Blossom Rice Ball, Premium Potato Soup&#10;Lv.2: Tanghulu, Soy Sauce Tofu, Sugar-Roasted Chestnuts&#10;Lv.3: Steamed Vermicelli Roll, Ginseng Chestnut Cake, Walnut Cake&#10;Lv.4: Jello, Strawberry Candy, Rich Grape Compote, Premium Jello&#10;Lv.5: Strawberry Cream Puff, Cranberry Chocolate&#10;Lv.6: Shredded Coconut Cake, Cranberry Soft Cake, Orange Flower Rice Drink"
+        tooltip: "Lv.1: Soy Sauce Fried Rice, Creamy Potato Soup, Cherry Blossom Rice Ball, Premium Potato Soup&#10;Lv.2: Tanghulu, Soy Sauce Tofu, Sugar-Roasted Chestnuts&#10;Lv.3: Steamed Vermicelli Roll, Ginseng Chestnut Cake, Walnut Cake&#10;Lv.4: Jello, Strawberry Candy, Rich Grape Compote, Premium Jello&#10;Lv.5: Strawberry Cream Puff, Cranberry Chocolate&#10;Lv.6: Shredded Coconut Cake, Cranberry Soft Cake, Orange Flower Rice Drink&#10;Lv.7: Savory Crystal Jelly Salad, Sorghum Flatbread, Sweet-and-Savory Mashed Potatoes"
     },
     {
         name: 'Pickling Jar', slug: 'pickling-jar', defaultCount: 0, category: 'Materials Processing', hasWorker: true, ability: 'Dark', personality: 'Playful',
-        unlocks: { 1: 8, 2: 10, 3: 13, 4: 16, 5: 19, 6:21 },
+        unlocks: { 1: 8, 2: 10, 3: 13, 4: 16, 5: 19, 6: 21, 7: 24 },
         counts: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Soy Sauce, Salted Cherry Blossom&#10;Lv.2: Sweet Rice Drink, Cider Vinegar, Premium Sweet Rice Wine&#10;Lv.3: Rice Vinegar, Salted Lemon, Premium Salted Lemon&#10;Lv.4: Candied Strawberries&#10;Lv.5: Candied Orange Flower&#10;Lv.6: Sorghum Fermented Mash"
+        tooltip: "Lv.1: Soy Sauce, Salted Cherry Blossom&#10;Lv.2: Sweet Rice Drink, Cider Vinegar, Premium Sweet Rice Wine&#10;Lv.3: Rice Vinegar, Salted Lemon, Premium Salted Lemon&#10;Lv.4: Candied Strawberries&#10;Lv.5: Candied Orange Flower&#10;Lv.6: Sorghum Fermented Mash&#10;Lv.7: Coffee Honey, Salt-Preserved Starfruit"
     },
     {
         name: 'Joy Wheel Loom', slug: 'joy-wheel-loom', defaultCount: 0, category: 'Materials Processing', hasWorker: true, ability: 'Wind', personality: 'Faithful',
-        unlocks: { 1: 7, 2: 10, 3: 15, 4: 19, 5:21 },
+        unlocks: { 1: 7, 2: 10, 3: 15, 4: 19, 5: 21, 6: 25 },
         counts: [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 2],
-        tooltip: "Lv.1: Cotton Thread&#10;Lv.2: Woolen Yarn, Cotton Fabric&#10;Lv.3: Palm Rope, Wool Fabric&#10;Lv.4: Dyed Cotton Fabric&#10;Lv.5: Sisal Plush Mat"
+        tooltip: "Lv.1: Cotton Thread&#10;Lv.2: Woolen Yarn, Cotton Fabric&#10;Lv.3: Palm Rope, Wool Fabric&#10;Lv.4: Dyed Cotton Fabric&#10;Lv.5: Sisal Plush Mat&#10;Lv.6: Shimmering Conch Shawl, Shimmering Conch Cushion, Premium Shimmering Conch Shawl"
     },
     {
         name: 'Dance Pad Polisher', slug: 'dance-pad-polisher', defaultCount: 0, category: 'Materials Processing', hasWorker: true, ability: 'Lightning',
@@ -162,15 +162,15 @@ export const FACILITIES = [
     },
     {
         name: 'Woodworking Bench', slug: 'woodworking-bench', defaultCount: 0, category: 'Materials Processing', hasWorker: true, ability: 'Artisanship', personality: 'Energetic',
-        unlocks: { 1: 6, 2: 10, 3: 14, 4: 18 },
-        counts: [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4],
-        tooltip: "Lv.1: Rough Lumber&#10;Lv.2: Standard Planks&#10;Lv.3: Laminated Beams&#10;Lv.4: Densified Timber Component&#10;Turns Wood Blocks into RV level-up materials."
+        unlocks: { 1: 6, 2: 10, 3: 14, 4: 18, 5: 22 },
+        counts: [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5],
+        tooltip: "Lv.1: Rough Lumber&#10;Lv.2: Standard Planks&#10;Lv.3: Laminated Beams&#10;Lv.4: Densified Timber Component&#10;Lv.5: Faux-Wood Frame&#10;Turns Wood Blocks into RV level-up materials."
     },
     {
         name: 'Chimney Kiln', slug: 'chimney-kiln', defaultCount: 0, category: 'Materials Processing', hasWorker: true, ability: 'Fire', personality: 'Practical',
-        unlocks: { 1: 6, 2: 10, 3: 14, 4: 18 },
-        counts: [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4],
-        tooltip: "Lv.1: Coarse-Sifted Ore&#10;Lv.2: Sintered Ore Brick&#10;Lv.3: Refined Ore&#10;Lv.4: Microcrystalline Ore Plate&#10;Turns Mineral Sand into RV level-up materials."
+        unlocks: { 1: 6, 2: 10, 3: 14, 4: 18, 5: 22 },
+        counts: [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 5],
+        tooltip: "Lv.1: Coarse-Sifted Ore&#10;Lv.2: Sintered Ore Brick&#10;Lv.3: Refined Ore&#10;Lv.4: Microcrystalline Ore Plate&#10;Lv.5: Ceramoclast Component&#10;Turns Mineral Sand into RV level-up materials."
     },
 ];
 
@@ -180,28 +180,30 @@ export const ANIIPOD_TIERS = ['aniipod', 'aniipod_pro', 'aniipod_mega'];
 
 // Food energy per output item (items[id].f), build 3846247, Copyright (c) 2026 Shinumino (MIT).
 // https://github.com/Shinumino/aniimo-homeland-planner/blob/main/data.js
+// Season 2 items (RV 23 to 25, Starfrost Ode) from aniimoguide's planner data, build 1.2.4157649.
 export const FOOD_ENERGY = {
-    apple_candy: 45360, apple_tart: 30800, berry_chocolate_coconut_pudding: 126360, bread: 26740,
-    candied_lanternfruit: 86250, caramel_nut_chips: 45570, cherry_blossom_rice_ball: 45650,
-    cocoa_powder: 12060, coconut_milk: 24110, coconut_oil: 10980, cranberry: 1450,
-    cranberry_chocolate: 90420, cranberry_soft_cake: 52060, creamy_potato_soup: 23470,
+    apple_candy: 45360, apple_tart: 30800, baby_ginger: 1360, berry_chocolate_coconut_pudding: 126360,
+    bread: 26740, candied_lanternfruit: 86250, caramel_nut_chips: 45570, cherry_blossom_rice_ball: 45650,
+    cocoa_powder: 12060, cocoa_sorghum_cookies: 116930, coconut_milk: 24110, coconut_oil: 10980,
+    cranberry: 1450, cranberry_chocolate: 90420, cranberry_soft_cake: 52060, creamy_potato_soup: 23470,
     dried_bean_curd: 15400, dried_cranberries: 12060, dried_ginseng: 13020, dried_grapes: 12500,
-    dried_lemon_slices: 6560, dried_strawberries: 9060, flower_bread: 28080, ginseng: 3620,
-    ginseng_chestnut_cake: 29700, ginseng_powder: 12730, grape: 1210, grape_candy: 45570,
-    jello: 42690, lavender_cookies: 30240, magic_pumpkin: 1350, magic_pumpkin_cake: 30190,
+    dried_lemon_slices: 6560, dried_starfruit: 15590, dried_strawberries: 9060, flower_bread: 28080,
+    gingerbread_base: 30600, gingerbread_man: 69450, ginseng: 3620, ginseng_chestnut_cake: 29700,
+    ginseng_powder: 12730, grape: 1210, grape_candy: 45570, honey_coffee_bread: 62360, jello: 42690,
+    lavender_cookies: 30240, magic_pumpkin: 1350, magic_pumpkin_cake: 30190,
     maple_candy_roasted_potatoes: 39600, maple_candy_star: 28460, memory_lanternfruit: 1350,
     milled_rice: 7870, moondew_radish: 1350, moondew_radish_slices: 45280,
-    orange_flower_rice_drink: 52060, potato: 220, potato_chips: 6370,
+    orange_flower_rice_drink: 52060, pine_needle_ginger_candy: 61200, potato: 220, potato_chips: 6370,
     premium_berry_chocolate_coconut_pudding: 142560, premium_bread: 26740, premium_jello: 47440,
     premium_potato_soup: 23470, refined_flour: 12200, rice: 360, rice_drink: 23760,
     rich_grape_compote: 42690, roasted_soybeans: 26230, roasted_waxing_moon_pepper: 26040,
-    rose_shortbread: 46200, sea_salt_roasted_pumpkin: 25920, shredded_coconut: 10000,
-    shredded_coconut_cake: 52060, sorghum_flour: 14900, sorghum_porridge: 29810,
-    soy_sauce_fried_rice: 45650, soy_sauce_tofu: 45280, soybean: 680,
-    steamed_vermicelli_roll: 33940, strawberry: 950, strawberry_candy: 65050,
-    strawberry_cream_puff: 42200, sugar_roasted_chestnuts: 45280, sugarcane: 1800, tanghulu: 45280,
-    tofu: 13110, umbral_hot_pot: 38810, walnut_cake: 50910, waxing_moon_pepper: 1350, wheat: 140,
-    wheatmeal: 9370,
+    rose_shortbread: 46200, savory_crystal_jelly_salad: 131060, sea_salt_roasted_pumpkin: 25920,
+    shredded_coconut: 10000, shredded_coconut_cake: 52060, sorghum_flatbread: 18200,
+    sorghum_flour: 14900, sorghum_porridge: 29810, soy_sauce_fried_rice: 45650, soy_sauce_tofu: 45280,
+    soybean: 680, starfruit_bread: 36380, steamed_vermicelli_roll: 33940, strawberry: 950,
+    strawberry_candy: 65050, strawberry_cream_puff: 42200, sugar_roasted_chestnuts: 45280,
+    sugarcane: 1800, sweet_and_savory_mashed_potatoes: 46810, tanghulu: 45280, tofu: 13110,
+    umbral_hot_pot: 38810, walnut_cake: 50910, waxing_moon_pepper: 1350, wheat: 140, wheatmeal: 9370,
 };
 
 // Recipes unlocked with a rare currency (a few come from RV level-ups or from collecting one of
@@ -214,23 +216,54 @@ export const SPECIAL_RECIPES = [
     { name: 'flowers_in_a_bottle', facility: 'Crafting Table' },
     { name: 'lotion', facility: 'Phonolfactory Table' },
     { name: 'orange_flower_rice_drink', facility: 'Blazing Stove' },
+    { name: 'honey_coffee_bread', facility: 'Claw Game Cooker' },
 ];
 
 // The limited-time Homeland seasons, newest first; the page runs one at a time, picked in the
 // season selector (`DEFAULT_SEASON` until the player picks). In each, season crops' seeds cost the
-// season's currency, which season orders and dailies pay out, and every season item sold counts
-// points on top of its coins. The currency is taken as unlimited; plans show how much their seeds
+// season's currency, which season orders and dailies pay out, and every season item the player
+// gets counts points once, whether it's sold or goes into another recipe: a seed bought, each crop
+// harvested, each item made. The currency is taken as unlimited; plans show how much their seeds
 // use. `id` must match `SEASON_FILES` in src/data.rs (and `embedded_season_csv` in src/wasm.rs),
-// whose CSV holds the recipes and seed costs. `hint` and `budgetLabel` are whole sentences so the
-// locale catalogs can translate them as they are.
+// whose CSV holds the recipes, seed costs and points. `hint` and `budgetLabel` are whole sentences
+// so the locale catalogs can translate them as they are.
 export const SEASONS = [
     {
-        // 29 Oct to 10 Dec 2026, verified in game. Its crops need a Sunlamp.
+        // 10 Dec 2026 to 20 Jan 2027 (UTC), verified in game. Frostpine Needles grow in Woodland
+        // (and bring that Woodland's Wood Blocks) under a Sunlamp; Baby Ginger needs Warm.
+        id: 'starfrost_ode',
+        name: 'Starfrost Ode',
+        currency: 'Frostbell Fruit',
+        points: 'Joy Points',
+        minHomeLevel: 10,
+        hint: "A seasonal event with its own currency, Frostbell Fruit, which buys the season's seeds. Keeping enough fruit on hand is up to you; plans show how much their seeds use. Every season item you get earns Joy Points once, sold or not: each seed bought, crop harvested and item made. You can rank them under Priorities.",
+        budgetLabel: 'Frostbell Fruit you can spend on seeds a day',
+        // Formula Notes bought in the Joy Shop; plans only use the ones the player ticks. The
+        // crops, Pine Needle Dye and Gingerbread Base come from the season's quests and are taken
+        // as unlocked.
+        recipeNotes: [
+            { name: 'pine_needle_ginger_candy' },
+            { name: 'pine_needle_ginger_tea' },
+            { name: 'pine_needle_wreath' },
+            { name: 'cedarwood_incense' },
+            { name: 'ginger_dye' },
+            { name: 'gingerbread_man' },
+            { name: 'pine_needle_coaster' },
+            { name: 'ginger_yellow_scarf' },
+            { name: 'gingerbread_man_stocking' },
+            { name: 'pine_needle_gingerbread_house' },
+        ],
+    },
+    {
+        // 29 Oct to 10 Dec 2026, verified in game. Its crops need a Sunlamp. Ended with the start
+        // of Starfrost Ode, so it's off the selector and plans never use it; the data stays
+        // (`data/magical_wonder_night.csv`) for the recipe tables, marked as ended.
         id: 'magical_wonder_night',
         name: 'Magical Wonder Night',
         currency: 'Weird Jelly Beans',
         points: 'Whimsy Points',
         minHomeLevel: 10,
+        over: true,
         hint: "A seasonal event with its own currency, Weird Jelly Beans, which buys the season's seeds. Keeping enough beans on hand is up to you; plans show how much their seeds use. Its crops only grow under a Sunlamp. Season items also earn Whimsy Points, which you can rank under Priorities.",
         budgetLabel: 'Weird Jelly Beans you can spend on seeds a day',
         // Formula Notes bought in the Whimsy Shop; plans only use the ones the player ticks. The
@@ -271,7 +304,7 @@ export const SEASONS = [
 ];
 
 // The season the page starts on: the one running now.
-export const DEFAULT_SEASON = 'magical_wonder_night';
+export const DEFAULT_SEASON = 'starfrost_ode';
 
 // The season with `id`, ended or not, or the default one for an unknown id; for naming a season's
 // recipes in the recipe reference.
@@ -316,13 +349,16 @@ export const LEVEL_UP_COSTS = {
     20: { coins: 20800000, items: [['densified_timber_component', 490], ['microcrystalline_ore_plate', 270]] },
     21: { coins: 34300000, items: [['densified_timber_component', 830], ['microcrystalline_ore_plate', 460]] },
     22: { coins: 52600000, items: [['densified_timber_component', 1190], ['microcrystalline_ore_plate', 1320]] },
+    23: { coins: 98830000, items: [['faux_wood_frame', 370], ['ceramoclast_component', 390]] },
+    24: { coins: 125750000, items: [['faux_wood_frame', 690], ['ceramoclast_component', 460]] },
+    25: { coins: 152970000, items: [['faux_wood_frame', 830], ['ceramoclast_component', 520]] },
 };
 
 // The Woodworking Bench and Chimney Kiln chains, lowest tier first: what a player might have in
 // stock toward a level-up.
 export const LEVEL_UP_CHAINS = [
-    ['wood_block', 'rough_lumber', 'standard_planks', 'laminated_beams', 'densified_timber_component'],
-    ['mineral_sand', 'coarse_sifted_ore', 'sintered_ore_brick', 'refined_ore', 'microcrystalline_ore_plate'],
+    ['wood_block', 'rough_lumber', 'standard_planks', 'laminated_beams', 'densified_timber_component', 'faux_wood_frame'],
+    ['mineral_sand', 'coarse_sifted_ore', 'sintered_ore_brick', 'refined_ore', 'microcrystalline_ore_plate', 'ceramoclast_component'],
 ];
 
 // How much ground each facility takes, in tiles, measured in game. Not all are square, and
@@ -402,14 +438,14 @@ export const FACILITY_CATEGORIES = ['Materials', 'Environment', 'Aniimo Material
 export const FACILITY_CATEGORY_BY_NAME = new Map(FACILITIES.map(f => [f.name, f.category]));
 
 // Highest RV (Homeland) level in the game.
-export const MAX_HOME_LEVEL = 22;
+export const MAX_HOME_LEVEL = 25;
 
 // Highest level of each upgrade module at each RV level (index = RV level - 1).
 export const MODULE_MAX_LEVELS = {
-    ecological_module: [0, 0, 1, 1, 1, 1, 2, 3, 3, 3, 4, 5, 5, 6, 6, 6, 7, 8, 8, 8, 9, 9],
+    ecological_module: [0, 0, 1, 1, 1, 1, 2, 3, 3, 3, 4, 5, 5, 6, 6, 6, 7, 8, 8, 8, 9, 9, 10],
     kitchen_module: [0, 1, 1, 2, 2, 2, 2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7],
-    resource_detector: [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 4, 5, 5, 6, 6, 7, 7, 8, 9, 9, 10],
-    crafting_module: [0, 0, 0, 0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 4, 4, 5, 6, 7, 7, 7, 8],
+    resource_detector: [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 4, 5, 5, 6, 6, 7, 7, 8, 9, 9, 10, 11, 12, 13],
+    crafting_module: [0, 0, 0, 0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 4, 4, 4, 5, 6, 7, 7, 7, 8, 8, 8, 9],
 };
 
 // The value for RV level `homeLevel` in a per-RV list, keeping the last value past its end.
@@ -418,8 +454,8 @@ function atHomeLevel(list, homeLevel) {
 }
 
 // How many Aniimo can live on the homeland at each RV level (index = RV level - 1; `null` where
-// unknown).
-export const ANIIMO_MAX = [null, 8, 11, 14, 17, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 43, 44, 45, 46, 47];
+// unknown). RV 25's 50 is confirmed in game.
+export const ANIIMO_MAX = [null, 8, 11, 14, 17, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 43, 44, 45, 46, 47, 48, 49, 50];
 
 // Everything a player at `homeLevel` could have: each facility at its highest unlocked level, as
 // many as that RV level allows (see `counts`), and every module at its cap for that RV level. Returns the same shapes simple

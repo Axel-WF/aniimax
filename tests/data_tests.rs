@@ -208,7 +208,7 @@ fn test_item_values_are_in_range() {
         }
         if let Some((module, level)) = &item.module_requirement {
             assert!(MODULES.contains(&module.as_str()), "{name} needs unknown module {module:?}");
-            assert!((1..=10).contains(level), "{name} needs {module} level {level}");
+            assert!((1..=13).contains(level), "{name} needs {module} level {level}");
         }
         match (&item.raw_materials, &item.required_amount) {
             (Some(mats), Some(amounts)) => {
@@ -356,4 +356,19 @@ fn test_recipes_take_their_facility_ability() {
         checked += 1;
     }
     assert!(checked > 100, "only checked {checked} recipes");
+}
+
+// Frostpine grows in Woodland and brings the Wood Blocks of the best Woodland recipe the player can
+// grow: 122 on a level-6 Woodland (checked in game), 197 once level 7's crops open. A Joy Points
+// batch is its 8 needles at 1 each plus 2 for the seeds.
+#[test]
+fn test_starfrost_frostpine_takes_its_woodland_wood_blocks() {
+    let Some(mut items) = load_items() else { return };
+    let frostpine = |items: &[aniimax::models::ProductionItem]| items.iter().find(|i| i.name == "frostpine_needles").unwrap().clone();
+    assert_eq!(frostpine(&items).byproduct, None);
+    assert_eq!(frostpine(&items).made_per_batch(aniimax::models::SEASON_POINTS), 10.0);
+    aniimax::models::set_season_wood_blocks(&mut items, 6);
+    assert_eq!(frostpine(&items).byproduct, Some(("Wood Blocks".to_string(), 122)));
+    aniimax::models::set_season_wood_blocks(&mut items, 7);
+    assert_eq!(frostpine(&items).byproduct, Some(("Wood Blocks".to_string(), 197)));
 }

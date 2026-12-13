@@ -15,9 +15,10 @@
 //!   runs one mode and one coverage mix (see [`crate::coverage::single_building_options`]).
 //! - Woodland and Mine byproducts (Wood Blocks, Mineral Sand) balance like any other item, so the
 //!   Woodworking Bench and Chimney Kiln can use them.
-//! - During a season, its items also earn points when sold, which a priority or floor can name
-//!   as [`crate::models::SEASON_POINTS`]. Season seeds cost the season currency, which plans treat
-//!   as unlimited (see [`crate::models::SeasonTerms`]) unless the player sets a daily budget:
+//! - During a season, every season item made earns points, as does every batch of season seeds
+//!   bought, which a priority or floor can name as [`crate::models::SEASON_POINTS`]; they add up
+//!   like a byproduct, per batch. Season seeds cost the season currency, which plans treat as
+//!   unlimited (see [`crate::models::SeasonTerms`]) unless the player sets a daily budget:
 //!   `86400 * sum of seed_cost_r * b_r <= currency per day`.
 //! - The player's commitments (see [`crate::models::Commitment`]) hold whatever the goal: plots
 //!   or machines kept on an item are `sum of b_r * t_r >= units` over every recipe making it, so
@@ -47,7 +48,7 @@ use crate::coverage::{
     facility_footprint, mode_temperature, single_building_options, temperature_mode, CoverageOption,
     building_size, pair_options_over_offsets, Offset, PairOption, PairSizes, Zone, ENVIRONMENT_GATED_FACILITIES,
 };
-use crate::models::{byproduct_item, Commitment, CommitmentKind, FacilityCounts, ModuleLevels, ProductionItem};
+use crate::models::{byproduct_item, Commitment, CommitmentKind, FacilityCounts, ModuleLevels, ProductionItem, SEASON_POINTS};
 
 /// Whether plans may place two environment buildings to overlap, for the zone their temperatures
 /// make together. Confirmed in game: a plot reached by Scorching and Cool reads Warm and grows a
@@ -479,14 +480,16 @@ fn build_model<'a>(
         tiebreak: Vec::new(),
     };
 
-    // Seeds are paid in coins, so they only come off a coin total.
+    // Seeds are paid in coins, so they only come off a coin total. Season points come with every
+    // batch made (see `ProductionItem::made_per_batch`).
     let seed_cost = |recipe: &ProductionItem| if currency == "coins" { recipe.cost.unwrap_or(0.0) } else { 0.0 };
+    let points = |recipe: &ProductionItem| if currency == SEASON_POINTS { recipe.made_per_batch(SEASON_POINTS) } else { 0.0 };
 
     // Recipe rates and units.
     let mut rate_of: Vec<(&ProductionItem, usize)> = Vec::new();
     let mut units_of: Vec<(&ProductionItem, usize)> = Vec::new();
     for &recipe in &recipes {
-        let rate = model.add(-seed_cost(recipe), (0.0, f64::INFINITY), false, VarKind::Rate(recipe));
+        let rate = model.add(points(recipe) - seed_cost(recipe), (0.0, f64::INFINITY), false, VarKind::Rate(recipe));
         let max = facility_counts.get_count(&recipe.facility) as f64;
         let units = model.add(0.0, (0.0, max), !takes_turns(recipe), VarKind::Units(recipe));
         model.constrain(vec![(rate, recipe.production_time), (units, -1.0)], ComparisonOp::Le, 0.0);
@@ -532,8 +535,7 @@ fn build_model<'a>(
         }
     }
     // A floor naming a currency ("aniimo_exp", "aniipods") keeps a plan making that much of it
-    // while it earns `currency`; those items need sell variables too, worth nothing here. So does
-    // the season's points a level-up plan makes the most of while coins pay for the level-up.
+    // while it earns `currency`; those items need sell variables too, worth nothing here.
     let mut floor_currencies: Vec<&str> = goal.floors().iter().map(|(name, _)| name.as_str()).collect();
     if let Goal::MostWhileLevelingUp(_, _, target) = goal {
         floor_currencies.push(target);
@@ -594,6 +596,9 @@ fn build_model<'a>(
                 model.objective.iter_mut().for_each(|c| *c = 0.0);
                 for &(sold, item) in &sold_of {
                     model.objective[sold] = item.earns(target);
+                }
+                for &(recipe, rate) in &rate_of {
+                    model.objective[rate] += recipe.made_per_batch(target);
                 }
             }
             Goal::StockUp(..) => {
@@ -750,14 +755,12 @@ fn build_model<'a>(
         }
         model.constrain(terms, ComparisonOp::Le, 0.0);
     }
-    // Byproducts: made per batch of any recipe that yields one.
+    // Byproducts and season points: made per batch of any recipe that yields them.
     let byproduct_terms = |resource: &str| -> Vec<(usize, f64)> {
         rate_of
             .iter()
-            .filter_map(|&(recipe, rate)| match &recipe.byproduct {
-                Some((r, amount)) if r == resource => Some((rate, *amount as f64)),
-                _ => None,
-            })
+            .map(|&(recipe, rate)| (rate, recipe.made_per_batch(resource)))
+            .filter(|&(_, amount)| amount > 0.0)
             .collect()
     };
     for (resource, floor) in goal.floors() {
@@ -1233,6 +1236,9 @@ pub fn check_plan(
         if currency == "coins" {
             earned -= rate * recipe.cost.unwrap_or(0.0);
         }
+        if currency == SEASON_POINTS {
+            earned += rate * recipe.made_per_batch(SEASON_POINTS);
+        }
     }
     let rates: Vec<(&ProductionItem, f64)> = plan.recipe_rates.iter().filter_map(|(n, &r)| Some((*all.get(n.as_str())?, r))).collect();
     for status in commitment_status(items, facility_counts, module_levels) {
@@ -1479,10 +1485,20 @@ pub fn currency_rate(exact: &ExactPlan, items: &[ProductionItem], currency: &str
 }
 
 /// The items `exact` makes for a priority `target` that's a currency, with how many per second:
-/// the Growth items behind Aniimo EXP, or the Aniipods. Empty for coins and byproducts.
+/// the Growth items behind Aniimo EXP, the Aniipods, or every season item made for the season's
+/// points. Empty for coins and byproducts.
 pub fn target_items(exact: &ExactPlan, items: &[ProductionItem], target: &str) -> Vec<(String, f64)> {
     if target == "coins" {
         return Vec::new();
+    }
+    if target == crate::models::SEASON_POINTS {
+        let all: HashMap<&str, &ProductionItem> = items.iter().map(|i| (i.name.as_str(), i)).collect();
+        let mut made: BTreeMap<String, f64> = BTreeMap::new();
+        for (name, &rate) in &exact.recipe_rates {
+            let Some(recipe) = all.get(name.as_str()).filter(|r| r.made_per_batch(target) > 0.0) else { continue };
+            *made.entry(made_item(name, &all).to_string()).or_default() += rate * recipe.yield_amount as f64;
+        }
+        return made.into_iter().filter(|&(_, n)| n > 1e-9).collect();
     }
     items
         .iter()
@@ -1492,9 +1508,9 @@ pub fn target_items(exact: &ExactPlan, items: &[ProductionItem], target: &str) -
 }
 
 /// Where a priority `target` other than coins comes from, as `(per second, seconds until the
-/// first batch)` for each item sold for it or each recipe making it as a byproduct, so a goal can
-/// count the wait before each one starts. The rates add up to [`target_rate`]. Empty for coins,
-/// whose goals go by the plan's income streams instead.
+/// first batch)` for each item sold for it or each recipe making it per batch (a byproduct or the
+/// season's points), so a goal can count the wait before each one starts. The rates add up to
+/// [`target_rate`]. Empty for coins, whose goals go by the plan's income streams instead.
 pub fn target_streams(exact: &ExactPlan, items: &[ProductionItem], target: &str) -> Vec<(f64, f64)> {
     if target == "coins" {
         return Vec::new();
@@ -1505,9 +1521,9 @@ pub fn target_streams(exact: &ExactPlan, items: &[ProductionItem], target: &str)
     let byproduct: Vec<(f64, f64)> = exact
         .recipe_rates
         .iter()
-        .filter_map(|(name, rate)| match &all.get(name.as_str())?.byproduct {
-            Some((resource, amount)) if resource == target => Some((rate * *amount as f64, lead(name))),
-            _ => None,
+        .filter_map(|(name, rate)| {
+            let amount = all.get(name.as_str())?.made_per_batch(target);
+            (amount > 0.0).then(|| (rate * amount, lead(name)))
         })
         .collect();
     if !byproduct.is_empty() {
@@ -1524,16 +1540,14 @@ pub fn target_streams(exact: &ExactPlan, items: &[ProductionItem], target: &str)
 }
 
 /// What `exact` makes per second of a priority `target`: coins (net of seed costs), another
-/// currency ("aniimo_exp", "aniipods"), or a byproduct ("Wood Blocks", "Mineral Sand").
+/// currency ("aniimo_exp", "aniipods"), a byproduct ("Wood Blocks", "Mineral Sand") or the
+/// season's points.
 pub fn target_rate(exact: &ExactPlan, items: &[ProductionItem], target: &str) -> f64 {
     let all: HashMap<&str, &ProductionItem> = items.iter().map(|i| (i.name.as_str(), i)).collect();
     let byproduct: f64 = exact
         .recipe_rates
         .iter()
-        .filter_map(|(name, rate)| match &all.get(name.as_str())?.byproduct {
-            Some((resource, amount)) if resource == target => Some(rate * *amount as f64),
-            _ => None,
-        })
+        .filter_map(|(name, rate)| Some(rate * all.get(name.as_str())?.made_per_batch(target)))
         .sum();
     if byproduct > 0.0 {
         return byproduct;

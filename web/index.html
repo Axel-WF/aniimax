@@ -486,7 +486,7 @@
                 <h3>The Model</h3>
                 <p>Every plan is one mixed-integer program covering every recipe and facility at once, solved with <a href="https://highs.dev" target="_blank" rel="noopener">HiGHS</a>. Each recipe your facility levels and modules unlock, \(r\), gets a rate \(b_r\) (batches per second) and a whole number of units \(u_r\) set to it: plots for a crop, machines for a processed item.</p>
                 <div class="math-block">\[ \max \ \sum_i p_i \, s_i \;-\; \sum_r c_r \, b_r \]</div>
-                <p>where \(s_i\) is how much of item \(i\) is sold per second at price \(p_i\), and \(c_r\) is a crop's seed cost. During a seasonal event, season crops' seeds cost the event's currency instead (Weird Jelly Beans during Magical Wonder Night), which plans take as unlimited. Subject to:</p>
+                <p>where \(s_i\) is how much of item \(i\) is sold per second at price \(p_i\), and \(c_r\) is a crop's seed cost. During a seasonal event, season crops' seeds cost the event's currency instead (Frostbell Fruit during Starfrost Ode), which plans take as unlimited. Subject to:</p>
                 <ul>
                     <li><strong>Whole units.</strong> \(b_r \, t_r \le u_r\), with \(u_r\) a whole number and \(t_r\) the time per batch. A unit runs one recipe and is left running.</li>
                     <li><strong>Item balance.</strong> Everything made covers what other recipes use plus what's sold. A quick variant makes the same item as the regular one.</li>
@@ -514,7 +514,7 @@
                 <p>Each tier takes 8 of the tier below (4 for the last), so the Bench and Kiln switch between tiers rather than running one recipe like other processors.</p>
 
                 <h3>Priorities</h3>
-                <p>The plan solves once per ticked priority, in your order. Each solve makes as much of its priority as it can while keeping at least what the earlier ones reached; a last solve then earns as many Home Coins as all of those leave room for. Aniimo EXP, Aniipods and, during a seasonal event, its points count as their own currencies, so the same model handles them like Home Coins.</p>
+                <p>The plan solves once per ticked priority, in your order. Each solve makes as much of its priority as it can while keeping at least what the earlier ones reached; a last solve then earns as many Home Coins as all of those leave room for. Aniimo EXP and Aniipods count as their own currencies, so the same model handles them like Home Coins. During a seasonal event its points come with every season item made and every seed bought, sold or not, so they add up per batch like a byproduct.</p>
 
                 <h3>Planting and Crafting</h3>
                 <p>Plots you keep on a crop hold whatever the strategy: across every recipe \(r\) that makes the crop (its quick version and an uncovered plot count too), \(\sum_r b_r t_r \ge n\) for \(n\) plots, so they're always growing it and the plan has to do something with the harvest, selling it or making it into whatever earns most. A craft set aside for you comes out of its item's balance like a sale that earns nothing, \(\text{made} \ge \text{used} + \text{sold} + k/86400\) for \(k\) a day, so the plan grows and makes what goes into it. Every other solve, from the level-up pace to each priority, keeps both.</p>
@@ -629,6 +629,6 @@
             }
         });
     </script>
-    <script type="module" src="app.js?v=magical-wonder-night"></script>
+    <script type="module" src="app.js?v=rv25-starfrost-ode"></script>
 </body>
 </html>

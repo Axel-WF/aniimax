@@ -104,6 +104,7 @@ struct SeasonRow {
     /// Season currency per batch of seeds, for a season crop.
     seed_cost: Option<f64>,
     sell_value: f64,
+    /// Season points per unit obtained (see [`crate::models::SeasonTerms::points`]).
     points: f64,
     /// Grow time, for a crop.
     production_time: Option<f64>,
@@ -116,19 +117,24 @@ struct SeasonRow {
     /// a Sunlamp). Older season files leave the column out.
     #[serde(default)]
     environment: Option<String>,
+    /// Season points for buying one batch of a season crop's seeds (see
+    /// [`crate::models::SeasonTerms::seed_points`]). Older season files leave the column out.
+    #[serde(default)]
+    seed_points: Option<f64>,
 }
 
 /// Every limited-time season the data covers, as `(id, CSV file in data/)`, newest first. The id
 /// is what the web app sends as `JsPlanInput::season`; only one season runs at a time.
-pub const SEASON_FILES: [(&str, &str); 2] = [
+pub const SEASON_FILES: [(&str, &str); 3] = [
+    ("starfrost_ode", "starfrost_ode.csv"),
     ("magical_wonder_night", "magical_wonder_night.csv"),
     ("harvest_moon_festival", "harvest_moon_festival.csv"),
 ];
 
 /// Parses a season's recipes (columns `name, facility, raw_materials, required_amount, seed_cost,
 /// sell_value, points, production_time, workload, yield, facility_level`, and optionally
-/// `environment`; see [`crate::models::SeasonTerms`]). Crops are watered like any other; call
-/// [`crate::models::apply_watering`] on them.
+/// `environment` and `seed_points`; see [`crate::models::SeasonTerms`]). Crops are watered like any
+/// other; call [`crate::models::apply_watering`] on them.
 pub fn parse_season(csv_text: &str) -> Result<Vec<ProductionItem>, Box<dyn Error>> {
     let mut rdr = ReaderBuilder::new().trim(csv::Trim::All).from_reader(csv_text.as_bytes());
     let mut items = Vec::new();
@@ -158,6 +164,7 @@ pub fn parse_season(csv_text: &str) -> Result<Vec<ProductionItem>, Box<dyn Error
             environment: row.environment.filter(|e| !e.is_empty()),
             season: Some(crate::models::SeasonTerms {
                 points: row.points,
+                seed_points: row.seed_points.unwrap_or(0.0),
                 seed_cost: row.seed_cost.unwrap_or(0.0),
                 currency_per_day: None,
             }),

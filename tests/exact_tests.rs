@@ -198,6 +198,25 @@ fn exact_level_up_rv22_plate_bottleneck() {
     assert!((seconds - expected).abs() < 1.0, "{seconds} vs {expected}");
 }
 
+// RV 25 takes 520 Ceramoclast Components, each 4 Microcrystalline Ore Plates from 4 Refined Ore
+// each: 205 s of Kiln time per component at 41 workload a batch, shared by the five Kilns RV 21
+// allows.
+#[test]
+fn exact_level_up_rv25_ceramoclast_bottleneck() {
+    use aniimax::models::{Worker, Workers};
+
+    let mut items = load_items().unwrap();
+    let requirements = load_aniimo_requirements(Path::new("data")).unwrap();
+    let mut workers = Workers::new();
+    workers.set("Chimney Kiln", Worker::new(3, false));
+    workers.apply(&requirements, &mut items);
+    let counts = FacilityCounts::only(&[("Chimney Kiln", 5, 5)]);
+    let cost = level_up(&[("ceramoclast_component", 520.0)], &[("refined_ore", 520.0 * 4.0 * 4.0)]);
+    let (_, seconds) = solve_level_up(&items, &counts, &cost);
+    let expected = 520.0 * (4.0 * 41.0 + 41.0) / 5.0;
+    assert!((seconds - expected).abs() < 1.0, "{seconds} vs {expected}");
+}
+
 // With the items already in stock, a level-up is only coins: the time is the coins still needed
 // over the best coin rate.
 #[test]
@@ -337,9 +356,11 @@ fn test_exact_season_currency_budget_caps_seeds() {
     assert!(err.contains("budget"), "{err}");
 }
 
-// Points as a priority: every season crop sold raw counts 1, which beats cooking 16 of them into
-// something worth 8 at most, so the most points is all six plots sold raw. The coin plan that has
-// to keep that many points is then the same as the best coin plan.
+// Points as a priority: every season item made counts, sold or not. All six plots grow season
+// crops (8 points a batch), and the Simmering Pot turns 8 of each into Umbral Sweet and Spicy
+// Sauce (8 more points) as fast as the Sandcastle's Sea Salt allows (23 a sauce): the crops in it
+// still counted when they were harvested. The coin plan that has to keep that many points still
+// makes them.
 #[test]
 fn exact_season_points_are_a_priority() {
     let Some(items) = load_items_with_season() else { return };
@@ -348,8 +369,10 @@ fn exact_season_points_are_a_priority() {
     let points = aniimax::models::SEASON_POINTS;
     let most = solve_exact(&items, points, &counts, &modules, Goal::Earn { floors: &[] }, None, None).unwrap();
     assert!(most.proven_optimal);
-    let grow = items.iter().find(|i| i.name == "moondew_radish").unwrap().production_time;
-    assert!((most.rate_per_second - 6.0 * 8.0 / grow).abs() < 1e-9, "{} points a second", most.rate_per_second);
+    let item = |name: &str| items.iter().find(|i| i.name == name).unwrap();
+    let salt = item("sea_salt").yield_amount as f64 / item("sea_salt").production_time;
+    let expected = 6.0 * 8.0 / item("moondew_radish").production_time + 8.0 * salt / 23.0;
+    assert!((most.rate_per_second - expected).abs() < 1e-9, "{} points a second, expected {expected}", most.rate_per_second);
     check_plan(&most, &items, points, &counts, &modules, None).expect("points plan passes its re-check");
     let floors = vec![(points.to_string(), most.rate_per_second)];
     let plan = solve_exact(&items, "coins", &counts, &modules, Goal::Earn { floors: &floors }, None, None).unwrap();
@@ -358,6 +381,29 @@ fn exact_season_points_are_a_priority() {
     let kept = aniimax::exact::target_rate(&plan, &items, points);
     // Floors leave 0.01% of slack for the solver's tolerances.
     assert!(kept >= most.rate_per_second * (1.0 - 1.01e-4), "kept {kept} of {} points a second", most.rate_per_second);
+}
+
+// Starfrost Ode counts a batch of seeds bought too: one Woodland plot under a Sunlamp grows
+// Frostpine Needles, 2 points for the seeds and 8 for the needles, and the Carousel Mill turns each
+// batch of 8 into a Pine Needle Dye for 8 more, so 18 points a batch.
+#[test]
+fn exact_season_points_count_seeds_and_every_item_made() {
+    let Some(mut items) = load_items() else { return };
+    let text = std::fs::read_to_string("data/starfrost_ode.csv").expect("season data");
+    let mut season = aniimax::data::parse_season(&text).expect("season parses");
+    aniimax::models::apply_watering(&mut season);
+    items.extend(season);
+    let counts = FacilityCounts::only(&[("Woodland", 1, 1), ("Sunlamp", 1, 1), ("Carousel Mill", 1, 1), ("Well", 4, 2)]);
+    let modules = ModuleLevels::default();
+    let points = aniimax::models::SEASON_POINTS;
+    let most = solve_exact(&items, points, &counts, &modules, Goal::Earn { floors: &[] }, None, None).unwrap();
+    assert!(most.proven_optimal);
+    check_plan(&most, &items, points, &counts, &modules, None).expect("points plan passes its re-check");
+    let grow = items.iter().find(|i| i.name == "frostpine_needles").unwrap().production_time;
+    assert!((most.rate_per_second - 18.0 / grow).abs() < 1e-9, "{} points a second, expected {}", most.rate_per_second, 18.0 / grow);
+    assert!((aniimax::exact::target_rate(&most, &items, points) - most.rate_per_second).abs() < 1e-12);
+    let made = aniimax::exact::target_items(&most, &items, points);
+    assert_eq!(made.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["frostpine_needles", "pine_needle_dye"]);
 }
 
 /// Every item plus Magical Wonder Night's.

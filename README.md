@@ -12,7 +12,7 @@ Aniimax is a browser-based production optimizer and Homeland layout planner for 
 
 ### Homeland and production planning
 
-- Updated facility configuration and progression through **RV22**.
+- Updated facility configuration and progression through **RV25**, including the tier-6 level-up materials (Faux-Wood Frame and Ceramoclast Component).
 - Homeland layout planning, placement restrictions, and environmental coverage with **Sunlamps, Heat Furnaces, and Cooling Units**.
 - Regular production optimization for Home Coins, RV level-up requirements, and other priorities.
 - Aniimo ability, personality, and worker recommendations, with support for personal Aniimo setups.
@@ -25,19 +25,19 @@ The regular optimizer remains available without electricity. Its solver may prov
 
 This is probably the part I've spent the most time cleaning up recently.
 
-- **262 modeled recipes**, organized by facility and recipe level, with normal and upgraded variants grouped together.
+- **309 modeled recipes**, organized by facility and recipe level, with normal and upgraded variants grouped together.
 - Cleaner tables, spacing, ingredient displays, Aniimo requirements, and environmental indicators.
 - Seasonal and **Special** badges below recipe names, without extra verification labels.
-- **71 distinct Food Energy values**, covering **75 recipes**, imported where items could be matched from [Shinumino's game-data export](https://github.com/Shinumino/aniimo-homeland-planner) (build **3846247**). Unknown values remain unknown.
-- **206 electrical batch-time entries** compared with the same exported game-data reference.
+- **71 distinct Food Energy values**, covering **75 recipes**, imported where items could be matched from [Shinumino's game-data export](https://github.com/Shinumino/aniimo-homeland-planner) (build **3846247**), plus 11 for the RV 23–25 and Starfrost Ode recipes from [aniimoguide](https://aniimoguide.com/homeland/rv-levels) (build **1.2.4157649**). Unknown values remain unknown.
+- **243 electrical batch-time entries**: 206 compared with the same exported game-data reference, the 12 Starfrost Ode products read in game, and 25 RV 23–25 recipes taken from aniimoguide's batch time at the lowest job level, which matches the game's E-mode time for every regular recipe checked.
 - Three entries are still marked **unverified** in the community reference: **Star, Scales, and Quick Scales**. This does *not* mean every other recipe has been individually confirmed in the live game.
 
 The recipe tables have been checked locally on desktop and mobile. Some source values and actual in-game requirements may still differ, so I'm leaving uncertain data open for correction instead of guessing.
 
 ### Seasonal events
 
-- **Magical Wonder Night** recipes and event planning.
-- **Harvest Moon Festival** historical recipes and reference data.
+- **Starfrost Ode** recipes and event planning. Joy Points count every season item you get, sold or not, plus each batch of seeds bought; Frostpine Needles bring their Woodland's Wood Blocks.
+- **Magical Wonder Night** and **Harvest Moon Festival** historical recipes and reference data.
 - Event-specific production goals, seed budgets, and related planning options.
 
 Ended events are retained for reference; their availability for live optimization depends on the event settings.
@@ -103,6 +103,7 @@ This version builds on existing work, particularly:
 - [grvl/aniimax](https://github.com/grvl/aniimax) — community recipe and interface work used as a reference/foundation.
 - [AtheroX1311/aniimax](https://github.com/AtheroX1311/aniimax) — community seasonal-event and other improvements.
 - [pphechii/update-rv22](https://github.com/pphechii/update-rv22) — RV progression and data work.
+- [aniimoguide](https://aniimoguide.com/homeland/rv-levels) — RV 23–25 and Starfrost Ode recipe and progression data (game data build 1.2.4157649), checked against the game where noted.
 - [Shinumino/aniimo-homeland-planner](https://github.com/Shinumino/aniimo-homeland-planner) — exported game-data reference for comparing values and electrical times.
 
 Thanks to the original author and everyone who contributed. I don't claim the original code as mine. The original copyright notice and **MIT license** are preserved in [LICENSE](LICENSE); third-party dependencies retain their own licenses.

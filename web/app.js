@@ -9,7 +9,7 @@ import {
     FACILITIES, FACILITY_CATEGORIES, FACILITY_CATEGORY_BY_NAME, FACILITY_FOOTPRINTS, HOMELAND_PLOTS, HOMELAND_PLOT_SIZE,
     MAX_HOME_LEVEL, ANIIMO_MAX, simpleSetup, FOOD_ENERGY,
     LEVEL_UP_COSTS, LEVEL_UP_CHAINS, SPECIAL_RECIPES, SEASONS, seasonById, runningSeason, ANIIPOD_TIERS, PERSONALITY_PAIRS, personalityLetter, opposedPersonality,
-} from './facility-config.js?v=magical-wonder-night';
+} from './facility-config.js?v=rv25-starfrost-ode';
 import { allocateTurnFacilities, redistributeTurnFacilityRows } from './turn-jobs.js';
 import { createShareUrl, readShareHash, urlWithoutShare } from './share-config.js';
 
@@ -2688,6 +2688,9 @@ const ITEM_NAMES = {
     premium_river_washed_stones: 'Premium River-Washed Stones',
     sugar_roasted_chestnuts: 'Sugar-Roasted Chestnuts',
     flowers_in_a_bottle: 'Flowers in a Bottle',
+    faux_wood_frame: 'Faux-Wood Frame',
+    sweet_and_savory_mashed_potatoes: 'Sweet-and-Savory Mashed Potatoes',
+    salt_preserved_starfruit: 'Salt-Preserved Starfruit',
 };
 
 function isLevelUpStrategy() {
@@ -4664,9 +4667,9 @@ function priorityRows(plan) {
     if (!rows.some(r => r.target === 'coins')) {
         rows.push({ rank: null, target: 'coins', label: rows.length ? "Home Coins, from what's left" : 'Home Coins', perSecond: plan.rate_per_second, items: [], missing: null });
     }
-    // During the season, points come with every season item sold, ranked or not.
+    // During the season, points come with every season item made and seed bought, ranked or not.
     if (plan.season_points != null && !rows.some(r => r.target === 'season_points')) {
-        rows.push({ rank: null, target: 'season_points', label: planSeason().points, perSecond: plan.season_points, items: [], missing: null });
+        rows.push({ rank: null, target: 'season_points', label: planSeason().points, perSecond: plan.season_points, items: [], streams: plan.season_point_streams || [], missing: null });
     }
     return rows;
 }
@@ -4979,13 +4982,9 @@ async function runTimeToGoal() {
 }
 
 // How much of a rates row the plan has made after `seconds`: each item counts from its first batch
-// on (see `production_over` in optimizer.rs, which does the same for Home Coins). Season points
-// not ranked as a priority come from the income streams, which carry each item's points.
+// on (see `production_over` in optimizer.rs, which does the same for Home Coins).
 function madeBy(row, seconds) {
-    const streams = row.streams?.length ? row.streams
-        : row.target === 'season_points'
-            ? (lastPlan?.income_streams || []).map(s => [(s.points || 0) * s.units_per_second, s.lead_time_seconds])
-            : [[row.perSecond, 0]];
+    const streams = row.streams?.length ? row.streams : [[row.perSecond, 0]];
     return streams.reduce((sum, [rate, lead]) => sum + rate * Math.max(0, seconds - lead), 0);
 }
 

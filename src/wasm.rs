@@ -175,6 +175,7 @@ fn format_time(seconds: f64) -> String {
 /// one. Every entry there needs a line here too, since `include_str!` takes only a literal.
 fn embedded_season_csv(id: &str) -> Option<&'static str> {
     match id {
+        "starfrost_ode" => Some(include_str!("../data/starfrost_ode.csv")),
         "magical_wonder_night" => Some(include_str!("../data/magical_wonder_night.csv")),
         "harvest_moon_festival" => Some(include_str!("../data/harvest_moon_festival.csv")),
         _ => None,
@@ -1077,7 +1078,8 @@ pub struct JsPlanProduct {
     pub lead_time_seconds: f64,
     pub total_units: f64,
     pub total_value: f64,
-    /// Season points per unit sold (see [`crate::models::SeasonTerms::points`]); 0 outside a season.
+    /// Season points per unit obtained (see [`crate::models::SeasonTerms::points`]); 0 outside a
+    /// season.
     #[serde(default)]
     pub points: f64,
 }
@@ -1247,9 +1249,15 @@ pub struct JsProductionPlan {
     /// What the plan makes of each priority it was asked for, in order.
     #[serde(default)]
     pub priorities: Vec<JsPriority>,
-    /// During the season, its points per second from everything the plan sells.
+    /// During the season, its points per second from everything the plan makes and every seed it
+    /// buys.
     #[serde(default)]
     pub season_points: Option<f64>,
+    /// Where those points come from, `[per second, seconds until the first batch]` per recipe, so
+    /// a goal can count the wait before each starts (see [`crate::exact::target_streams`]). Empty
+    /// from the backup planner.
+    #[serde(default)]
+    pub season_point_streams: Vec<(f64, f64)>,
     /// With the player's roster, `[building, member, share of its day]` for each environment
     /// building kind a member staffs.
     #[serde(default)]
@@ -1318,6 +1326,7 @@ fn empty_production_plan(success: bool, error: Option<String>) -> JsProductionPl
         level_up: None,
         priorities: vec![],
         season_points: None,
+        season_point_streams: Vec::new(),
         staffing: Vec::new(),
         commitments: Vec::new(),
     }
@@ -1593,6 +1602,7 @@ pub fn exact_plan(input_json: &str, stage_json: &str, solution_json: &str) -> St
         .collect();
     if prepared.input.season.is_some() {
         js.season_points = Some(crate::exact::target_rate(&exact, &prepared.items, crate::models::SEASON_POINTS));
+        js.season_point_streams = crate::exact::target_streams(&exact, &prepared.items, crate::models::SEASON_POINTS);
     }
     js.priorities = prepared
         .input
@@ -1731,6 +1741,7 @@ impl PreparedInput {
                 terms.currency_per_day = input.season_currency_per_day.map(|budget| budget.max(0.0));
             }
             items.extend(season);
+            crate::models::set_season_wood_blocks(&mut items, facility_counts.get_level("Woodland"));
         }
         let setup = input
             .aniimo
@@ -1788,6 +1799,19 @@ impl PreparedInput {
             .collect();
         unverified.sort_by(|a, b| (&a.facility, &a.item_name).cmp(&(&b.facility, &b.item_name)));
         unverified.dedup_by(|a, b| a.facility == b.facility && a.item_name == b.item_name);
+        // The exact planner sets its own (see `exact_plan`); this is for the backup planner's: each
+        // producing row's batches a second at the season points a batch makes.
+        let season_points = self.input.season.is_some().then(|| {
+            plan.coin_items
+                .iter()
+                .filter(|step| step.status == crate::models::PlanStepStatus::Producing)
+                .filter_map(|step| {
+                    let item = self.items.iter().find(|i| Some(&i.name) == step.item_name.as_ref())?;
+                    let units = step.busy_units.unwrap_or(step.facility_count as f64);
+                    Some(units / step.cycle_time? * item.made_per_batch(crate::models::SEASON_POINTS))
+                })
+                .sum()
+        });
         let coin_items = plan
             .coin_items
             .into_iter()
@@ -1830,12 +1854,11 @@ impl PreparedInput {
             .income_streams
             .into_iter()
             .map(|stream| {
+                // Season points per unit obtained: what each unit sold counted when it was made.
                 let points = self.items.iter().find(|i| i.name == stream.item_name).and_then(|i| i.season).map_or(0.0, |s| s.points);
                 JsPlanProduct { points, ..stream.into() }
             })
             .collect();
-        // The exact planner sets its own (see `exact_plan`); this is for the backup planner's.
-        let season_points = self.input.season.is_some().then(|| income_streams.iter().map(|s| s.units_per_second * s.points).sum());
         JsProductionPlan {
             success: true,
             error: None,
@@ -1853,6 +1876,7 @@ impl PreparedInput {
             level_up: None,
             priorities: vec![],
             season_points,
+            season_point_streams: Vec::new(),
             staffing: Vec::new(),
             commitments: Vec::new(),
         }
