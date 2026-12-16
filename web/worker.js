@@ -1,5 +1,4 @@
-import {placementCandidates, validatePlacement, comparePlans, keepsCommitments} from './electrical-planner.js';
-import { generator, gridPlan } from './electricity.js';
+import {placementCandidates, validatePlacement, keepsCommitments} from './electrical-planner.js';
 // Web Worker hosting the wasm optimizer and the HiGHS solver. Solving can take long enough that
 // running it on the main thread would freeze the page's own rendering, which is what makes the
 // browser offer to kill the tab; every wasm call is dispatched through here instead, so the main
@@ -343,63 +342,6 @@ async function searchPlacement(pkg,ctx,report) {
     } finally {searchDeadline=Infinity;}
 }
 
-async function electricalPlan(pkg,input,step) {
-    const nodes=input.electricity.nodes;
-    const decisions=[];
-    nodes.forEach((node,index)=>{
-        const automaticWorker=node.facility===generator && node.member===-2 && input.aniimo?.startsWith('roster');
-        if (automaticWorker) {
-            const workers=input.roster.members.flatMap((member,i)=>member.count && member.abilities.Lightning ? [i] : []);
-            decisions.push({index,workers:true,options:node.mode==='auto' || !workers.length ? [-1,...workers] : workers});
-        } else if (node.mode==='auto') {
-            decisions.push({index,workers:false,options:[false,true]});
-        }
-    });
-    let best=null, bestChoice=[], lastError=null;
-    const seen=new Set();
-    async function evaluate(choice) {
-        const key=JSON.stringify(choice);
-        if (seen.has(key)) return;
-        seen.add(key);
-        const configured=nodes.map(node=>({...node}));
-        const enabled=new Set();
-        decisions.forEach(({index,workers},i)=>{
-            if (workers) {configured[index].member=choice[i];configured[index].automaticMember=true;}
-            if (workers ? choice[i]>=0 : choice[i]) enabled.add(index);
-        });
-        const network=gridPlan({...input,electricity:{...input.electricity,nodes:configured}},enabled);
-        try {
-            let top;
-            const plan=await fixedPlan(pkg,input,network,step,measure=>{top ||= measure;});
-            if (!best || (keepsCommitments(plan,best) && comparePlans(plan,best)>0)) {
-                best=plan;bestChoice=[...choice];
-                best.electrical=network;
-                best.measure_top=top;
-            }
-        } catch(e) {lastError=e.message;}
-    }
-    const combinations=decisions.reduce((n,d)=>n*d.options.length,1);
-    if (combinations<=8) {
-        let choices=[[]];
-        for (const {options} of decisions) choices=choices.flatMap(c=>options.map(option=>[...c,option]));
-        for (const choice of choices) await evaluate(choice);
-    } else {
-        const baseline=decisions.map(d=>d.options[0]);
-        await evaluate(baseline);
-        await evaluate(decisions.map(d=>d.options[d.options.length-1]));
-        for (const [i,d] of decisions.entries()) {
-            for (const option of d.options) {
-                const choice=[...(best ? bestChoice : baseline)];
-                choice[i]=option;
-                await evaluate(choice);
-            }
-        }
-    }
-    if (!best) throw Error(lastError||'No electrical configuration yielded a feasible plan');
-    if (decisions.length) {best.proven_optimal=false;best.upper_bound=null;}
-    return JSON.stringify(best);
-}
-
 self.onmessage = async (event) => {
     const { id, type, payload } = event.data;
     try {
@@ -420,12 +362,6 @@ self.onmessage = async (event) => {
             // Each solve's start and end go to the page as progress, as `{ step, state, proven }`.
             const step = (key, state, proven) => self.postMessage({ id, type: 'progress', count: { step: key, state, proven } });
             try {
-                const input = JSON.parse(payload);
-                if (input.electricity) {
-                    const result=await electricalPlan(pkg,input,step);
-                    self.postMessage({id,ok:true,result});
-                    return;
-                }
                 let top = null;
                 result = await exactPlanJson(pkg, payload, step, found => { top ||= found; });
                 if (top) {
@@ -438,9 +374,7 @@ self.onmessage = async (event) => {
                 // The backup planner doesn't know the player's roster or their Planting and
                 // Crafting picks, so a plan with either stops here rather than drop them.
                 const input = JSON.parse(payload);
-                if (input.electricity) {
-                    result=JSON.stringify({success:false,error:fallbackReason});
-                } else if (input.aniimo?.startsWith('roster')) {
+                if (input.aniimo?.startsWith('roster')) {
                     console.warn('Exact planner failed on a roster:', error);
                     result = JSON.stringify({ success: false, error: `No plan found with these Aniimo: ${fallbackReason}.` });
                 } else if (input.commitments?.length) {

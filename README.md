@@ -49,7 +49,7 @@ I also worked on the Crackle electricity system:
 - Crackle Generators, Lightning Aniimo assignments, and generator output.
 - Power Poles, electrical coverage, connected grids, and facility power consumption.
 - Electrical production comparisons with regular Aniimo work.
-- Automatic placement and limited relocation attempts, including options to improve an existing plan or search with electricity allowed.
+- Automatic placement: you list the generators and power poles you own, and the optimizer places them on the generated homeland, picks which machines run on electricity and moves machines into coverage where that pays.
 
 **This is still in progress.** The automatic electricity planner uses heuristic search. It can miss better configurations and **does not guarantee the globally best electrical layout**. Some electrical mechanics and edge cases also need more direct in-game testing.
 

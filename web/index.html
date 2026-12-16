@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Aniimax - Aniimo Production Optimizer</title>
-    <link rel="stylesheet" href="style.css?v=daily-summary-3">
+    <link rel="stylesheet" href="style.css?v=electric-auto-1">
     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
 <body>
@@ -168,22 +168,27 @@
                     </label>
                     <p class="hint small" id="electric-locked" hidden>Electricity unlocks at RV 12.</p>
                     <div id="electric-controls" hidden>
-                        <p class="hint">List the generators, power poles and machines you've placed, by the upper-left tile each one sits on. Machines you don't list are worked by Aniimo.</p>
+                        <p class="hint">List what you own. The optimizer places the generators and poles on the homeland, picks which machines run on electricity, and moves machines into coverage where that pays. It starts once the plan without electricity is laid out, and replaces that plan if it finds a better one.</p>
+                        <p class="assume-title">Generators</p>
+                        <div class="commit-list" id="electric-generators"></div>
+                        <div class="skip-add">
+                            <button type="button" id="electric-add" class="skip-add-btn">Add generator</button>
+                        </div>
+                        <div class="input-row electric-fields">
+                            <div class="input-field">
+                                <label for="electric-poles">Power poles</label>
+                                <input type="number" id="electric-poles" min="0">
+                            </div>
+                            <div class="input-field">
+                                <label for="electric-seconds">Search time (seconds)</label>
+                                <input type="number" id="electric-seconds" min="30" max="1800" step="30" value="300">
+                            </div>
+                        </div>
+                        <p class="hint small" id="electric-note"></p>
                         <details class="explain">
                             <summary>How electricity is worked out</summary>
-                            <p>Auto lets the plan decide between electricity and Aniimo for that machine. Advanced mode uses the RV picked under Fill from RV level. At RV 14 you can place one generator and upgrade its Power Module to level 2 (800 W). Levels 1, 3 and 4 give 600, 1,000 and 1,200 W. Lightning requirements and output outside level 4, level 5 capacity, which machines draw power and electrical recipe times come from community data. Recipes without an electrical time use the Aniimo time.</p>
+                            <p>A generator powers everything within 5.5 tiles of it and a pole carries power 3.5 tiles further. The search tries generator sites, pole routes and sets of machines on electricity, solving a full production plan for each, and keeps the best one it finds within the search time. More time can find a better placement but isn't guaranteed to. Generator output, Lightning requirements, which machines draw power and electrical recipe times come from community data; recipes without an electrical time use the Aniimo time.</p>
                         </details>
-                        <div class="table-wrapper" id="electric-table" hidden>
-                            <table class="electric-table">
-                                <thead><tr><th>Equipment</th><th>Level</th><th>Runs on</th><th id="electric-staff-head">Lightning</th><th>X</th><th>Y</th><th>Locked</th><th><span class="visually-hidden">Remove</span></th></tr></thead>
-                                <tbody id="electric-rows"></tbody>
-                            </table>
-                        </div>
-                        <div class="skip-add">
-                            <select aria-label="Equipment to place" id="electric-kind"></select>
-                            <button type="button" id="electric-add" class="skip-add-btn">Place</button>
-                        </div>
-                        <div class="electric-preview" id="electric-preview" role="status"></div>
                     </div>
                 </div>
 
@@ -335,107 +340,18 @@
 
                     <div class="card production-steps" id="electric-card" hidden>
                         <h2>Electricity</h2>
-                        <p class="hint">Efficiency is the power a grid supplies over what its machines draw, up to 120%. Listed machines that aren't running on electricity are worked by Aniimo.</p>
-                        <div class="stat-grid" id="electric-grids"></div>
-                        <div class="table-wrapper">
-                            <table class="electric-equipment">
-                                <thead><tr><th>Equipment</th><th>Level</th><th>Grid</th><th>Power</th><th>Runs on</th></tr></thead>
-                                <tbody id="electric-equipment"></tbody>
-                            </table>
+                        <p class="hint" id="electric-search-note"></p>
+                        <div id="electric-details">
+                            <p class="hint small">Efficiency is the power a grid supplies over what its machines draw, up to 120%. Tiles are each item's upper-left corner on the Homeland Layout.</p>
+                            <div class="stat-grid" id="electric-grids"></div>
+                            <div class="table-wrapper">
+                                <table class="electric-equipment">
+                                    <thead><tr><th>Equipment</th><th>Level</th><th>Tile</th><th>Grid</th><th>Power</th><th>Runs on</th></tr></thead>
+                                    <tbody id="electric-equipment"></tbody>
+                                </table>
+                            </div>
                         </div>
                     </div>
-
-                    <details class="card collapsible-card" id="placement-panel" hidden>
-                        <summary><h2>Automatic Electricity Planning</h2></summary>
-                        <p class="hint">Compares the current plan with electricity on the Homeland map. Buildings stay where they are, and only equipment you list as owned is used.</p>
-                        <h3>Owned equipment not placed yet</h3>
-                        <div class="input-row">
-                            <div class="input-field">
-                                <label for="spare-kind">Equipment</label>
-                                <select id="spare-kind"><option>Crackle Generator</option><option>Crackle Power Pole</option></select>
-                            </div>
-                            <div class="input-field">
-                                <label for="spare-level">Generator level</label>
-                                <input id="spare-level" type="number" min="1" max="5" value="1">
-                            </div>
-                            <div class="input-field">
-                                <label for="spare-lightning">Lightning level</label>
-                                <input id="spare-lightning" type="number" min="1" max="4" value="3">
-                            </div>
-                            <div class="input-field input-action">
-                                <button type="button" id="spare-add" class="skip-add-btn">Add</button>
-                            </div>
-                        </div>
-                        <div class="skip-chips" id="spare-list"></div>
-                        <details class="explain" id="physical-editor"><summary>Homeland positions</summary>
-                            <p>Start from the calculated layout and enter where your buildings really are. An environment group moves together. Saving fixes these positions for electricity planning.</p>
-                            <div class="button-row">
-                                <button type="button" id="map-load" class="skip-add-btn">Edit positions</button>
-                                <button type="button" id="map-generated" class="skip-add-btn">Use generated layout</button>
-                            </div>
-                            <div id="map-fields" hidden>
-                                <div class="input-row">
-                                    <div class="input-field">
-                                        <label for="map-unit">Building</label>
-                                        <select id="map-unit"></select>
-                                    </div>
-                                    <div class="input-field">
-                                        <label for="map-x">X</label>
-                                        <input id="map-x" type="number" step=".25">
-                                    </div>
-                                    <div class="input-field">
-                                        <label for="map-y">Y</label>
-                                        <input id="map-y" type="number" step=".25">
-                                    </div>
-                                </div>
-                                <div class="button-row">
-                                    <button type="button" id="map-move" class="skip-add-btn">Set position</button>
-                                    <button type="button" id="map-rotate" class="skip-add-btn">Rotate</button>
-                                </div>
-                                <div class="input-row">
-                                    <div class="input-field">
-                                        <label for="blocked-w">Reserved width</label>
-                                        <input id="blocked-w" type="number" min=".25" step=".25" value="1">
-                                    </div>
-                                    <div class="input-field">
-                                        <label for="blocked-h">Reserved height</label>
-                                        <input id="blocked-h" type="number" min=".25" step=".25" value="1">
-                                    </div>
-                                    <div class="input-field input-action">
-                                        <button type="button" id="map-block" class="skip-add-btn">Reserve area at X, Y</button>
-                                    </div>
-                                </div>
-                                <div class="skip-chips" id="map-blocks"></div>
-                                <div class="button-row">
-                                    <button type="button" id="map-save" class="skip-add-btn primary">Save my layout</button>
-                                </div>
-                            </div>
-                        </details>
-                        <h3>Search</h3>
-                        <div class="input-row">
-                            <div class="input-field">
-                                <label for="search-seconds">Search seconds</label>
-                                <input id="search-seconds" type="number" min="1" max="600" value="360">
-                            </div>
-                            <div class="input-field">
-                                <label for="search-count">Most production solves</label>
-                                <input id="search-count" type="number" min="1" max="32" value="12">
-                            </div>
-                        </div>
-                        <label class="check-line"><input type="checkbox" id="search-relocate"> Allow moving unlocked production machines into electrical coverage</label>
-                        <div class="button-row">
-                            <button type="button" id="electric-improve" class="skip-add-btn primary">Improve with electricity</button>
-                            <button type="button" id="electric-best" class="skip-add-btn">Best plan, electricity allowed</button>
-                            <button type="button" id="electric-stop" class="skip-add-btn" hidden>Stop search</button>
-                        </div>
-                        <p class="plan-proof" id="placement-status" role="status"></p>
-                        <div id="placement-preview"></div>
-                        <div class="button-row">
-                            <button type="button" id="placement-apply" class="skip-add-btn primary" hidden>Apply recommendation</button>
-                            <button type="button" id="placement-dismiss" class="skip-add-btn" hidden>Discard preview</button>
-                            <button type="button" id="placement-undo" class="skip-add-btn" hidden>Undo applied recommendation</button>
-                        </div>
-                    </details>
 
                     <div class="card production-steps" id="layout-card" style="display: none;">
                         <h2>Homeland Layout</h2>
@@ -715,6 +631,6 @@
             }
         });
     </script>
-    <script type="module" src="app.js?v=daily-summary-3"></script>
+    <script type="module" src="app.js?v=electric-auto-1"></script>
 </body>
 </html>

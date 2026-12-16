@@ -1,5 +1,5 @@
-import {comparePlans, keepsCommitments, validatePlacement, relocatedRooms} from './electrical-planner.js';
-import { watts, generator, pole, maxLevel, limit, gridPlan, overlaps, insideHomeland } from './electricity.js';
+import {comparePlans, relocatedRooms} from './electrical-planner.js';
+import { generator, pole, maxLevel, limit, overlaps, insideHomeland } from './electricity.js';
 // Aniimax Web Application
 
 import { currentLocale, sourceAttribute, translate } from './i18n.js';
@@ -9,7 +9,7 @@ import {
     FACILITIES, FACILITY_CATEGORIES, FACILITY_CATEGORY_BY_NAME, FACILITY_FOOTPRINTS, HOMELAND_PLOTS, HOMELAND_PLOT_SIZE,
     MAX_HOME_LEVEL, ANIIMO_MAX, simpleSetup, FOOD_ENERGY,
     LEVEL_UP_COSTS, LEVEL_UP_CHAINS, SPECIAL_RECIPES, SEASONS, seasonById, runningSeason, ANIIPOD_TIERS, PERSONALITY_PAIRS, personalityLetter, opposedPersonality,
-} from './facility-config.js?v=crafting-table-5';
+} from './facility-config.js?v=electric-auto-1';
 import { allocateTurnFacilities, redistributeTurnFacilityRows } from './turn-jobs.js';
 import { createShareUrl, readShareHash, urlWithoutShare } from './share-config.js';
 
@@ -195,7 +195,14 @@ function showSelectedPlan() {
     displayPlan(plan);
     if (plan.success) {
         runTimeToGoal();
-        rankImprovementsFor(setup);
+        // With electricity on, Opportunities wait for the plan the electricity search settles on.
+        if (electricityOn() && !plan.electric_search) {
+            stopRanking();
+            ranking = null;
+            renderImprovements();
+        } else {
+            rankImprovementsFor(setup);
+        }
     } else {
         stopRanking();
         ranking = null;
@@ -370,7 +377,7 @@ function getPersistedFieldIds() {
         'mode-simple', 'mode-advanced', 'home-level', 'fill-level',
         'ecological-module-level', 'kitchen-module-level',
         'resource-detector-level', 'crafting-module-level',
-        'rate-unit', 'season-on', 'season-event', 'layout-sim-on', 'layout-recipes',
+        'rate-unit', 'season-on', 'season-event', 'layout-sim-on', 'layout-recipes', 'electric-seconds',
         'aniimo-best', 'aniimo-minimum', 'aniimo-custom'
     ];
 }
@@ -438,7 +445,7 @@ function initFacilityTiers(data) {
 }
 
 function currentConfig() {
-    const data = { electricalSpares, adoptedMap, electricEnabled: document.getElementById("electric-on").checked, electricNodes: electricalNodes, facilityTiers, levelUpStock, skippedRecipes: [...skippedRecipes], unlockedSpecial: [...unlockedSpecial], priorities: priorityOrder, aniimoLevels, roster, commitments, seasonBudgets };
+    const data = { electricEnabled: document.getElementById("electric-on").checked, electricGenerators, electricPoles, facilityTiers, levelUpStock, skippedRecipes: [...skippedRecipes], unlockedSpecial: [...unlockedSpecial], priorities: priorityOrder, aniimoLevels, roster, commitments, seasonBudgets };
     getPersistedFieldIds().forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -458,7 +465,7 @@ function clearShareHash() {
 
 function saveInputsToStorage() {
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({...currentConfig(),placementUndo:undoPlacement}));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(currentConfig()));
         const imported = clearShareHash();
         document.getElementById('share-config-status').textContent = imported
             ? 'Your changes are saved in this browser.' : '';
@@ -1410,7 +1417,7 @@ function renderHomelandLayout(plan) {
             const piece = pieces[i];
             return piece.cluster ? `${piece.buildings[0].facility} and its plots` : piece.members[0].facility;
         }))];
-        const notes = [savedMapNote,
+        const notes = [
             noRoom.length ? `No room found in RV ${homeLevel}'s plots for: ${noRoom.join(', ')}.` : '',
             unplaced.length ? `Not placed, size unknown: ${unplaced.join(', ')}.` : '',
         ].filter(Boolean).join(' ');
@@ -1420,15 +1427,15 @@ function renderHomelandLayout(plan) {
         lastLayout = { layout, homeLevel };
         drawLayout(lastLayout);
         setStep('layout', 'done');
+        // With electricity on, the owned equipment is placed on this layout next.
+        const setup = selectedAniimoSetup();
+        if (electricityOn() && !plan.electric_search && plansBySetup[setup] === plan) searchElectricity(setup, plan, layout);
     };
-    let savedMapNote='';
-    if (lastPlanInput.electricity && adoptedMap && adoptedMap.signature===mapSignature(lastPlanInput,homeLevel)) {
-        try {
-            present({data:bindPhysicalMap(adoptedMap,plan,lastPlanInput)});
-            return;
-        } catch(e) {
-            savedMapNote=e.message+' Showing a newly generated layout.';
-        }
+    // A plan the electricity search made comes with the layout it was placed on.
+    const searched = searchedLayouts.get(plan);
+    if (searched) {
+        present({ data: searched });
+        return;
     }
     layoutWorker = new Worker(WORKER_URL.replace('worker.js', 'layout-worker.js'), {type:'module'});
     layoutWorker.onmessage = present;
@@ -1836,6 +1843,7 @@ function startProgress(input, runId) {
         { key: 'plan', label: levelUp ? 'Fastest Level-Up' : priorities.length || seasonFirst ? "Home Coins with What's Left" : 'Most Home Coins' },
         ...(levelUp ? season : []),
         { key: 'layout', label: 'Homeland Layout' },
+        ...(electricityOn() ? [{ key: 'electricity', label: 'Electricity Placement' }] : []),
         { key: 'improve', label: 'Opportunities' },
         { key: 'minimum', label: 'Minimum Team Plan' },
     ];
@@ -2033,10 +2041,6 @@ function attachRosterHandlers() {
             roster[i].count = Math.max(1, roster[i].count + by);
         } else if (remove) {
             roster.splice(Number(remove), 1);
-            for (const node of electricalNodes.filter(n=>n.facility===generator)) {
-                if (node.member===Number(remove)) node.member=-1;
-                else if (node.member>Number(remove)) node.member--;
-            }
         } else if (drop) {
             const [i, ability] = drop.split('|');
             delete roster[Number(i)].abilities[ability];
@@ -2052,7 +2056,6 @@ function attachRosterHandlers() {
                 else cards.set(key, { ...newRosterAniimo({ [g.ability]: g.level }, personalities), count: g.count });
             });
             roster = [...cards.values()];
-            for (const node of electricalNodes.filter(n=>n.facility===generator)) node.member=-1;
         } else {
             return;
         }
@@ -2288,7 +2291,7 @@ document.addEventListener('aniimax-language-change', () => {
 async function loadRecipeIndex() {
     try {
         recipeIndex = JSON.parse(await callWorker('get_all_items'))
-            .map(r => ({ name: r.name, facility: r.facility, cost: r.cost || 0, seasonSeedCost: r.season_seed_cost || 0, environment: r.environment || null, jobs: r.jobs || [], ingredients: r.raw_materials || [], amounts: r.required_amount || [], yieldAmount: r.yield_amount || 1, byproduct: r.byproduct_item || null, byproductAmount: r.byproduct?.[1] || 0, turns: r.sell_currency === 'none', season: r.season, points: r.season_points || 0, level: r.facility_level || 1 }))
+            .map(r => ({ name: r.name, facility: r.facility, cost: r.cost || 0, seasonSeedCost: r.season_seed_cost || 0, environment: r.environment || null, jobs: r.jobs || [], ingredients: r.raw_materials || [], amounts: r.required_amount || [], yieldAmount: r.yield_amount || 1, byproduct: r.byproduct_item || null, byproductAmount: r.byproduct?.[1] || 0, turns: r.sell_currency === 'none', season: r.season, points: r.season_points || 0, electric_seconds: r.electric_seconds || null, level: r.facility_level || 1 }))
             .sort((a, b) => a.facility.localeCompare(b.facility) || a.name.localeCompare(b.name));
         renderRecipeOptions();
         renderSkippedRecipes();
@@ -3206,7 +3209,14 @@ function renderJumpLinks(plan) {
 function renderElectricCard(plan) {
     const card = document.getElementById('electric-card');
     const net = plan.electrical;
-    card.hidden = !net;
+    const search = plan.electric_search;
+    card.hidden = !net && !search;
+    if (card.hidden) return;
+    const note = document.getElementById('electric-search-note');
+    note.textContent = !search ? ''
+        : search.found ? `Placed by the optimizer: ${search.configurations} configurations tried in ${Math.round(search.seconds)} s. Build the generators and poles on the tiles below (see the Homeland Layout).`
+        : `${search.note.replace(/\.$/, '')} (${search.configurations} configurations tried in ${Math.round(search.seconds)} s). This plan works every machine with Aniimo.`;
+    document.getElementById('electric-details').hidden = !net;
     if (!net) return;
     document.getElementById('electric-grids').innerHTML = gridTiles(net);
     document.getElementById('electric-equipment').innerHTML = net.equipment.map(n => {
@@ -3223,6 +3233,7 @@ function renderElectricCard(plan) {
         return `<tr${n.active || n.facility === generator || n.facility === pole ? '' : ' class="muted"'}>
             <td>${n.facility} ${n.number}</td>
             <td>${n.facility === pole ? '—' : n.level}</td>
+            <td>${n.x}, ${n.y}</td>
             <td>${n.grid ? `Grid ${n.grid}` : '—'}</td>
             <td>${power}</td>
             <td>${runs}</td>
@@ -3230,19 +3241,17 @@ function renderElectricCard(plan) {
     }).join('');
 }
 
-// Get plan-level input values from the form (facilities/modules/prioritize-byproducts, nothing
-// goal-related, since find_plan doesn't need a target). Currency is always coins: the full
-// release removed Bud Tickets, the only other sellable currency.
-let electricalNodes = [], electricalSpares=[], adoptedMap=null;
+// --- Electricity -----------------------------------------------------------------------
+// The player lists what they own: generators (each with its level) and power poles. Where they
+// go, which machines run on electricity and which machines move into coverage is the optimizer's
+// to work out, on the homeland layout it generates (see `searchElectricity`).
+let electricGenerators = [];
+let electricPoles = null;
 function electricalRv() {
     return isSimpleMode() ? selectedHomeLevel() : Number(document.getElementById('fill-level').value);
 }
-function electricalFacilities() {
-    return isSimpleMode() ? simpleSetup(selectedHomeLevel()).facilities : facilityTiers;
-}
-function electricalConfig() {
-    return document.getElementById('electric-on').checked && electricalRv() >= 12
-        ? { electricity: { nodes: structuredClone(electricalNodes), rv: electricalRv() } } : {};
+function electricityOn() {
+    return document.getElementById('electric-on').checked && electricalRv() >= 12;
 }
 const formatWatts = w => `${formatNumber(Math.round(w))} W`;
 
@@ -3262,91 +3271,171 @@ function statTile(label, value, note = '', tone = '') {
     return `<div class="stat${tone ? ` ${tone}` : ''}"><span class="stat-label">${label}</span><span class="stat-value">${value}</span>${note ? `<span class="stat-note">${note}</span>` : ''}</div>`;
 }
 
-// The placed-equipment editor: one table row per generator, pole or machine, with its level, what
-// it runs on, who staffs it, its tile and its locks.
+// The Lightning level that runs every generator at full output, by generator level.
+const FULL_LIGHTNING = [0, 1, 1, 2, 3, 3];
+
+// The owned-equipment editor: a row per generator with its level, then the power poles. Counts
+// and levels are kept within what the RV level allows.
 function renderElectrical() {
-    const rv=electricalRv(), enabled=document.getElementById('electric-on');
-    enabled.disabled=rv<12;
-    document.getElementById('electric-locked').hidden=!enabled.disabled;
-    const controls=document.getElementById('electric-controls');
-    controls.hidden=!enabled.checked || enabled.disabled;
+    const rv = electricalRv(), enabled = document.getElementById('electric-on');
+    enabled.disabled = rv < 12;
+    document.getElementById('electric-locked').hidden = !enabled.disabled;
+    const controls = document.getElementById('electric-controls');
+    controls.hidden = !enabled.checked || enabled.disabled;
     if (controls.hidden) return;
-    const facilities=electricalFacilities();
-    const kinds=[generator,pole,...Object.keys(watts).filter(f=>tierCount(facilities[f])>0)];
-    const picker=document.getElementById('electric-kind'), previous=picker.value;
-    picker.replaceChildren(...kinds.map(k=>new Option(k,k)));
-    if (kinds.includes(previous)) picker.value=previous;
-    const custom=selectedSetupTab()==='custom';
-    document.getElementById('electric-staff-head').textContent=custom ? 'Worker' : 'Lightning';
-    document.getElementById('electric-table').hidden=!electricalNodes.length;
-    document.getElementById('electric-rows').replaceChildren(...electricalNodes.map((n,i)=>{
-        const row=document.createElement('tr');
-        const cell=(...content)=>{const td=document.createElement('td');td.append(...content);row.append(td);return td;};
-        const field=(key,label,options)=>{
-            const el=document.createElement(options?'select':'input');
-            if (options) options.forEach(([value,text])=>el.add(new Option(text,value)));
-            else { el.type='number'; el.step='0.25'; el.min='0'; }
-            el.value=n[key]; el.setAttribute('aria-label',label+' '+n.facility);
-            el.onchange=()=>{n[key]=key==='mode'?el.value:Number(el.value);renderElectrical();saveInputsToStorage();};
-            return el;
-        };
-        cell(n.facility).className='electric-name';
-        if (n.facility===pole) cell('—');
-        else {
-            const levels=n.facility===generator ? Array.from({length:maxLevel(rv)},(_,j)=>j+1) : [...new Set((facilities[n.facility]||[]).filter(t=>t.count).map(t=>t.level))];
-            cell(field('level','Level',levels.map(l=>[l,l])));
-        }
-        if (n.facility===generator) cell(field('mode','Generator',[['electric','Always staffed'],['auto','Auto staffing']]));
-        else if (n.facility===pole) cell('Carries power');
-        else cell(field('mode','Operation',[['electric','Electricity'],['manual','Aniimo'],['auto','Auto']]));
-        if (n.facility!==generator) cell('—');
-        else if (custom) cell(field('member','Roster worker',[[-2,'Auto select'],[-1,'Unstaffed'],...roster.map((a,j)=>[j,a.name||'Aniimo '+(j+1)]).filter(([j])=>roster[j].abilities.Lightning)]));
-        else cell(field('lightning','Lightning level',[0,1,2,3,4].map(l=>[l,l])));
-        cell(field('x','X'));cell(field('y','Y'));
-        const locks=cell();locks.className='electric-locks';
-        for (const [key,label] of [['positionLocked','Position'],['assignmentLocked','Job']]) {
-            if (key==='assignmentLocked' && n.facility===pole) continue;
-            const box=document.createElement('input');box.type='checkbox';box.checked=n[key]??(key==='positionLocked'||n.mode!=='auto');
-            box.onchange=()=>{n[key]=box.checked;saveInputsToStorage();};
-            const text=document.createElement('label');text.append(box,label);locks.append(text);
-        }
-        const remove=document.createElement('button');remove.type='button';remove.className='row-remove';remove.textContent='✕';
-        remove.setAttribute('aria-label','Remove '+n.facility);remove.title='Remove';
-        remove.onclick=()=>{electricalNodes.splice(i,1);renderElectrical();saveInputsToStorage();};
-        cell(remove);
-        return row;
-    }));
-    const preview=document.getElementById('electric-preview');
-    try {
-        const net=gridPlan({...electricalConfig(),facilities,...aniimoInput(selectedAniimoSetup())},new Set());
-        const auto=electricalNodes.some(n=>n.mode==='auto'||n.member===-2 && custom);
-        preview.innerHTML=(net.grids.length ? `<div class="stat-grid">${gridTiles(net)}</div>` : '')+
-            (auto ? '<p class="hint small">Auto choices appear after you find the best plan.</p>' : '');
-    } catch(e) {preview.innerHTML=`<p class="electric-error">${escapeText(e.message)}</p>`;}
+    const top = maxLevel(rv), most = limit(generator, rv), poleCap = limit(pole, rv);
+    if (!electricGenerators.length) electricGenerators = [{ level: top }];
+    electricGenerators = electricGenerators.slice(0, most).map(g => ({ level: Math.min(Math.max(1, g.level), top) }));
+    electricPoles = Math.min(Math.max(0, electricPoles ?? poleCap), poleCap);
+    document.getElementById('electric-generators').innerHTML = electricGenerators.map((g, i) => `
+        <div class="commit-row">
+            <span class="commit-name">${generator} ${i + 1}</span>
+            <select data-generator="${i}" aria-label="${generator} ${i + 1} level">${Array.from({ length: top }, (_, l) =>
+                `<option value="${l + 1}"${l + 1 === g.level ? ' selected' : ''}>${l + 1}</option>`).join('')}</select>
+            <span class="commit-unit">level</span>
+            ${electricGenerators.length > 1 ? `<button type="button" data-drop-generator="${i}" aria-label="Remove ${generator} ${i + 1}" title="Remove">✕</button>` : '<span></span>'}
+        </div>`).join('');
+    const add = document.getElementById('electric-add');
+    add.hidden = electricGenerators.length >= most;
+    const poles = document.getElementById('electric-poles');
+    poles.max = poleCap;
+    poles.value = electricPoles;
+    const tab = selectedSetupTab();
+    const staff = tab === 'custom' ? 'your Lightning Aniimo'
+        : tab === 'minimum' ? 'the Lightning level each one needs for full power'
+        : `Lightning ${bestAniimoLevel('Lightning')} Aniimo (your Aniimo team)`;
+    document.getElementById('electric-note').textContent =
+        `RV ${rv} allows ${most} generator${most === 1 ? '' : 's'} (up to level ${top}) and ${poleCap} power poles. Generators are staffed by ${staff}.`;
 }
+
 function initElectrical(data) {
-    electricalSpares=(data?.electricalSpares||[]).filter(n=>n && [generator,pole].includes(n.facility));
-    adoptedMap=data?.adoptedMap||null;
-    electricalNodes=(Array.isArray(data?.electricNodes)?data.electricNodes:[]).filter(n=>n && (Object.hasOwn(watts,n.facility)||n.facility===generator||n.facility===pole)).map(n=>({...n,id:n.id||crypto.randomUUID()}));
-    document.getElementById('electric-on').checked=data?.electricEnabled===true;
-    document.getElementById('electric-add').onclick=()=>{
-        const facility=document.getElementById('electric-kind').value;
-        const level=facility===generator?maxLevel(electricalRv()):(electricalFacilities()[facility]?.find(t=>t.count)?.level||1);
-        electricalNodes.push({id:crypto.randomUUID(),facility,level,lightning:3,member:-2,mode:'electric',x:40+electricalNodes.length%5*6,y:45+Math.floor(electricalNodes.length/5)*6});
-        renderElectrical();saveInputsToStorage();
+    // Saves from before the optimizer placed equipment listed each unit with its position.
+    const listed = [...(Array.isArray(data?.electricNodes) ? data.electricNodes : []), ...(Array.isArray(data?.electricalSpares) ? data.electricalSpares : [])];
+    electricGenerators = Array.isArray(data?.electricGenerators)
+        ? data.electricGenerators.filter(g => Number.isInteger(g?.level)).map(g => ({ level: g.level }))
+        : listed.filter(n => n?.facility === generator).map(n => ({ level: Number(n.level) || 1 }));
+    electricPoles = Number.isInteger(data?.electricPoles) ? data.electricPoles
+        : listed.some(n => n?.facility === pole) ? listed.filter(n => n?.facility === pole).length : null;
+    document.getElementById('electric-on').checked = data?.electricEnabled === true;
+    const edited = () => { renderElectrical(); saveInputsToStorage(); };
+    document.getElementById('electric-add').onclick = () => {
+        electricGenerators.push({ level: maxLevel(electricalRv()) });
+        edited();
     };
-    document.addEventListener('change',e=>{
-        if (!e.target.closest('#electric-rows')) renderElectrical();
-        if (e.target.id==='electric-on') saveInputsToStorage();
+    document.getElementById('electric-generators').addEventListener('change', e => {
+        const i = e.target.dataset.generator;
+        if (i === undefined) return;
+        electricGenerators[Number(i)].level = Number(e.target.value);
+        edited();
+    });
+    document.getElementById('electric-generators').addEventListener('click', e => {
+        const i = e.target.closest('button')?.dataset.dropGenerator;
+        if (i === undefined) return;
+        electricGenerators.splice(Number(i), 1);
+        edited();
+    });
+    document.getElementById('electric-poles').addEventListener('change', e => {
+        electricPoles = Math.max(0, Math.round(Number(e.target.value)) || 0);
+        edited();
+    });
+    // The RV level, the mode and the Aniimo setup all change what the editor allows or says.
+    document.addEventListener('change', e => {
+        if (!e.target.closest('#electric-controls')) renderElectrical();
+        if (e.target.id === 'electric-on') saveInputsToStorage();
     });
     renderElectrical();
 }
 
-const placeEl=id=>document.getElementById(id);
-let placementRun=null, recommendation=null, undoPlacement=null;
+// The equipment the search may place for `setup`, each with an id of its own. A generator's
+// Lightning comes from the Aniimo setup; with My Aniimo the search picks who staffs it.
+function electricInventory(setup) {
+    const lightning = level => setup === 'minimum' ? FULL_LIGHTNING[level] : bestAniimoLevel('Lightning');
+    return [
+        ...electricGenerators.map((g, i) => ({ id: `generator-${i + 1}`, facility: generator, level: g.level, lightning: lightning(g.level), member: -2 })),
+        ...Array.from({ length: electricPoles ?? 0 }, (_, i) => ({ id: `pole-${i + 1}`, facility: pole, level: 1 })),
+    ];
+}
 
-function mapSignature(input,rv) {
-    return JSON.stringify([rv,Object.entries(input.facilities).sort(([a],[b])=>a.localeCompare(b))]);
+// How many electrical configurations one search solves a production plan for, at most.
+const ELECTRIC_EVALUATIONS = 16;
+let electricRun = null;
+// The homeland layout each searched plan comes with, so showing it again doesn't lay it out anew.
+const searchedLayouts = new WeakMap();
+
+function stopElectricSearch() {
+    if (!electricRun) return;
+    electricRun.worker?.terminate();
+    clearTimeout(electricRun.timer);
+    electricRun = null;
+}
+
+// Places the owned generators and poles on the generated homeland `layout` of `plan` (the plan
+// without electricity for `setup`), choosing which machines run on electricity and moving
+// machines into coverage, and keeps whichever configuration plans best. The result replaces the
+// plan for that setup; with nothing better, the plan without electricity stands. Heuristic and
+// time-limited: each configuration it tries is a full production solve.
+function searchElectricity(setup, plan, layout) {
+    stopElectricSearch();
+    const runId = planRunId;
+    const rv = electricalRv();
+    const input = { ...lastPlanInput, ...aniimoInput(setup) };
+    const seconds = Math.min(1800, Math.max(30, Number(document.getElementById('electric-seconds').value) || 300));
+    const started = performance.now();
+    const run = { worker: null, timer: null, best: null, count: 0 };
+    electricRun = run;
+    const finish = (note, failed = false) => {
+        if (electricRun !== run) return;
+        stopElectricSearch();
+        const result = run.best ? run.best.plan : { ...plan };
+        result.electric_search = { found: !!run.best, note, seconds: (performance.now() - started) / 1000, configurations: run.count };
+        searchedLayouts.set(result, run.best ? run.best.layout : layout);
+        setStep('electricity', failed && !run.best ? 'fail' : 'done', `${run.best ? '' : `${note} · `}${run.count} configurations tried`);
+        if (runId !== planRunId || plansBySetup[setup] !== plan) return;
+        plansBySetup[setup] = result;
+        if (selectedAniimoSetup() === setup) showSelectedPlan();
+    };
+    setStep('electricity', 'start');
+    let map, ctx;
+    try {
+        map = captureMap(layout, input, rv);
+        checkPhysicalMap(map, rv);
+        const current = bindPhysicalMap(map, plan, input);
+        const byTile = new Map(current.pieces.flatMap(p => p.members.map(m => [[m.x, m.y].join(','), m])));
+        const rooms = map.rooms.map(m => {
+            const job = byTile.get([m.x, m.y].join(',')) || m;
+            const electric = recipeFor(job.crop)?.electric_seconds;
+            return { ...m, busy: !!job.crop || !!job.jobs?.length, potential: electric && job.cycle ? job.cycle * 1.2 / electric : 0 };
+        });
+        ctx = {
+            rv, input, inventory: electricInventory(setup), locks: [], broader: true, relocate: true, seconds,
+            evaluations: ELECTRIC_EVALUATIONS, reference: plan,
+            map: [...rooms, { ...map.storage, id: 'storage', facility: 'Storage Unit' }],
+        };
+    } catch (e) {
+        finish(e.message, true);
+        return;
+    }
+    const worker = new Worker(WORKER_URL, { type: 'module' });
+    run.worker = worker;
+    run.timer = setTimeout(() => finish('Search time used up'), seconds * 1000);
+    worker.onmessage = ({ data }) => {
+        if (electricRun !== run) return;
+        if (!data.progress) {
+            finish(data.ok ? (run.best ? '' : 'No placement beat working every machine with Aniimo') : data.error, !data.ok);
+            return;
+        }
+        const { plan: candidate, nodes, evaluations } = data.progress;
+        run.count = evaluations;
+        setStep('electricity', 'start', `configuration ${evaluations} of ${ELECTRIC_EVALUATIONS}`);
+        if (!candidate || (candidate.commitments || []).some(c => !c.possible && c.amount > 0)) return;
+        if (comparePlans(candidate, run.best?.plan || plan) <= 0) return;
+        try {
+            const proposed = { ...map, rooms: relocatedRooms(map.rooms, nodes) };
+            run.best = { plan: candidate, layout: bindPhysicalMap(proposed, candidate, input) };
+        } catch (e) { /* A configuration that doesn't fit the map isn't kept. */ }
+    };
+    worker.onerror = e => finish(e.message || 'The electricity search stopped', true);
+    worker.postMessage({ id: 1, type: 'electrical_search', payload: ctx });
 }
 
 function roomKey(piece,m) {
@@ -3365,11 +3454,10 @@ function captureMap(layout,input,rv) {
     for(const [group,p] of layout.pieces.entries()) for(const m of p.members) {
         const facility=m.electrical?.facility||m.facility;
         if([generator,pole].includes(facility)) continue;
-        const entered=electricalNodes.find(n=>n.id===m.electrical?.id);
-        const id=entered?.id||crypto.randomUUID();
+        const id=crypto.randomUUID();
         rooms.push({id,facility,x:m.x,y:m.y,w:m.w,h:m.h,room:roomKey(p,m),group:p.cluster?group:null,building:!!m.building,mode:m.mode||null,
             exposed:env.some(e=>m.x<e.x+e.w && m.x+m.w>e.x && m.y<e.y+e.h && m.y+m.h>e.y),
-            busy:!!m.crop || !!m.jobs?.length,crop:m.crop,cycle:m.cycle,min:minTier(m),level:entered?.level,rotated:FACILITY_FOOTPRINTS[facility]?.[0]!==m.w});
+            busy:!!m.crop || !!m.jobs?.length,crop:m.crop,cycle:m.cycle,min:minTier(m),rotated:FACILITY_FOOTPRINTS[facility]?.[0]!==m.w});
     }
     for(const [name,tiers] of Object.entries(input.facilities)) levels.set(name,tiers.flatMap(t=>Array(t.count).fill(t.level)).sort((a,b)=>a-b));
     for(const m of [...rooms].sort((a,b)=>Number(!!b.level)-Number(!!a.level)||b.min-a.min)) {
@@ -3380,7 +3468,7 @@ function captureMap(layout,input,rv) {
         m.level=pool.splice(i,1)[0];
     }
     if([...levels.values()].some(pool=>pool.length)) throw Error('The generated layout is missing owned machines.');
-    return {source:'generated',signature:mapSignature(input,rv),rooms,storage:layout.storage};
+    return {rooms,storage:layout.storage};
 }
 
 function checkPhysicalMap(map,rv) {
@@ -3438,278 +3526,9 @@ function bindPhysicalMap(map,plan,input) {
     return {storage,blocked:map.blocked||[],storageAt:{x:storage.x+storage.w/2,y:storage.y+storage.h/2},pieces:bound.map(m=>({members:[m]})),unplaced:[]};
 }
 
-function placementSettings() {
-    return {electricEnabled:placeEl('electric-on').checked,electricNodes:structuredClone(electricalNodes),
-        electricalSpares:structuredClone(electricalSpares),adoptedMap:structuredClone(adoptedMap)};
-}
-function applySettings(s,undo) {
-    const config={...currentConfig(),...s};
-    localStorage.setItem(STORAGE_KEY,JSON.stringify({...config,placementUndo:undo}));
-    undoPlacement=undo;
-    electricalNodes=s.electricNodes;electricalSpares=s.electricalSpares;adoptedMap=s.adoptedMap;
-    placeEl('electric-on').checked=s.electricEnabled;
-    clearShareHash();renderElectrical();drawSpares();
-}
-// A removable chip, like the skipped-recipe chips.
-function removableChip(text,detail,label,onRemove) {
-    const chip=document.createElement('span');chip.className='skip-chip';chip.append(text);
-    if(detail) {const note=document.createElement('span');note.className='skip-chip-facility';note.textContent=detail;chip.append(' ',note);}
-    const button=document.createElement('button');button.type='button';button.textContent='✕';
-    button.setAttribute('aria-label',label);button.title=label;button.onclick=onRemove;
-    chip.append(button);
-    return chip;
-}
-function drawSpares() {
-    placeEl('spare-list').replaceChildren(...electricalSpares.map(n=>removableChip(n.facility,n.facility===generator?'Lv '+n.level+' · Lightning '+n.lightning:'','Remove '+n.facility,
-        ()=>{electricalSpares=electricalSpares.filter(s=>s.id!==n.id);saveInputsToStorage();drawSpares();discardPlacement();})));
-}
-function discardPlacement() {
-    if(placementRun) {placementRun.worker?.terminate();clearTimeout(placementRun.timer);placementRun=null;}
-    recommendation=null;
-    placeEl('placement-preview').replaceChildren();
-    for(const id of ['placement-apply','placement-dismiss','electric-stop']) placeEl(id).hidden=true;
-    placeEl('placement-status').textContent='';
-}
-
-function placementInput() {
-    const input={...getPlanInputValues(),...aniimoInput(selectedAniimoSetup())};
-    return input;
-}
-function planningStamp() {
-    return JSON.stringify([placementInput(),electricalNodes,electricalSpares,adoptedMap]);
-}
-
-function previewPlacement(run) {
-    const best=run.best, ref=run.ctx.reference;
-    if(!best) return;
-    const {plan,nodes,layout}=best;
-    const fmt=n=>Number(n.toPrecision(6)).toString();
-    const scores=plan.achieved.map(([name,v],i)=>[name.includes('/day')?name:name+'/s',fmt(ref.achieved[i][1]),fmt(v),fmt(v-ref.achieved[i][1])]);
-    const rates=new Set([...Object.keys(ref.batches_per_second),...Object.keys(plan.batches_per_second)]);
-    const recipes=[...rates].filter(n=>Math.abs((ref.batches_per_second[n]||0)-(plan.batches_per_second[n]||0))>1e-9)
-        .map(n=>[prettyItem(n),fmt((ref.batches_per_second[n]||0)*3600),fmt((plan.batches_per_second[n]||0)*3600),fmt(((plan.batches_per_second[n]||0)-(ref.batches_per_second[n]||0))*3600*(recipeFor(n)?.yield_amount||1))]);
-    const table=(headers,rows)=>'<div class="table-wrapper"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+escapeText(String(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
-    const changes=plan.electrical.equipment.map(n=>{
-        const old=run.ctx.locks.find(x=>x.id===n.id)||run.map.rooms.find(x=>x.id===n.id);
-        return [n.facility+' #'+n.number,old && (old.x!==n.x||old.y!==n.y)?old.x+','+old.y+' → '+n.x+','+n.y:n.x+', '+n.y,
-            n.facility===generator?(n.member!=null?'Roster #'+(n.member+1):'Lightning '+n.lightning)+' · '+fmt(n.supply)+' W':n.facility===pole?'Pole':n.demand?'E-mode':'Aniimo',n.grid||'—'];
-    });
-    for(const old of run.ctx.locks.filter(n=>[generator,pole].includes(n.facility) && !nodes.some(v=>v.id===n.id))) changes.push([old.facility,old.x+', '+old.y,'Return to inventory','—']);
-    const workers=p=>(p.coin_items||[]).filter(r=>r.status==='producing' && (r.crew!=null || r.aniimo)).map(r=>[r.facility,r.item_name,r.crew!=null?'Roster #'+(r.crew+1):r.aniimo.ability+' '+r.aniimo.level,fmt(r.busy_units??r.facility_count)+' workers'].join(' · '));
-    const before=workers(ref),after=workers(plan);
-    placeEl('placement-preview').innerHTML=table(['Objective','Current','Proposed','Change'],scores)+
-        '<div class="stat-grid">'+gridTiles(plan.electrical)+'</div>'+table(['Equipment','Map tiles','Assignment','Grid'],changes)+
-        homelandSvg(layout,run.ctx.rv)+'<details class="explain"><summary>Recipe and worker changes</summary>'+
-        table(['Recipe','Current batches/h','Proposed batches/h','Output change/h'],recipes)+
-        table(['Assignment change','Worker and facility'],[...before.filter(x=>!after.includes(x)).map(x=>['Released',x]),...after.filter(x=>!before.includes(x)).map(x=>['Assigned',x])])+'</details>';
-    placeEl('placement-dismiss').hidden=false;
-    recommendation={...best,stamp:run.stamp,map:best.map,ctx:run.ctx};
-}
-
-async function startPlacement(broader) {
-    discardPlacement();
-    const status=placeEl('placement-status');
-    try {
-        if(!lastPlan?.achieved || !lastLayout) throw Error('Calculate a plan and wait for its Homeland layout first.');
-        const input=placementInput(), rv=electricalRv();
-        const previous={...lastPlanInput,...aniimoInput(selectedAniimoSetup())};
-        if(JSON.stringify(input)!==JSON.stringify(previous)) throw Error('The production settings changed. Calculate the current plan first.');
-        if(rv<12) throw Error('Electricity unlocks at RV12.');
-        const locks=electricalNodes.map(n=>({...n,positionLocked:n.positionLocked??true,
-            assignmentLocked:(n.assignmentLocked??true) && n.mode!=='auto'}));
-        const inventory=[...locks.filter(n=>[generator,pole].includes(n.facility)),...electricalSpares];
-        if(!inventory.some(n=>n.facility===generator)) throw Error('Add an owned generator or enter a placed generator first.');
-        const seconds=Number(placeEl('search-seconds').value), evaluations=Number(placeEl('search-count').value);
-        if(!Number.isInteger(evaluations)||evaluations<1||evaluations>32||!Number.isFinite(seconds)||seconds<1||seconds>600) throw Error('Choose 1–600 seconds and 1–32 production solves.');
-        const start=performance.now();
-        const run={stamp:planningStamp(),best:null,worker:null};placementRun=run;
-        run.finish=reason=>{if(placementRun===run){discardPlacement();status.textContent=reason+' during map preparation. Current setup retained.';}};
-        placeEl('electric-stop').hidden=false;
-        run.timer=setTimeout(()=>run.finish('Time budget reached'),seconds*1000);
-        let map=adoptedMap?.signature===mapSignature(input,rv)?structuredClone(adoptedMap):null;
-        if(!map) {
-            let layout=lastLayout.layout;
-            if(locks.length && !lastPlan.electrical) {
-                const equipment=locks.map(n=>({...n,w:FACILITY_FOOTPRINTS[n.facility][n.rotated?1:0],h:FACILITY_FOOTPRINTS[n.facility][n.rotated?0:1],demand:0}));
-                const {pieces}=homelandPieces({...lastPlan,electrical:{equipment}},input);
-                const worker=new Worker(WORKER_URL.replace('worker.js','layout-worker.js'),{type:'module'});
-                run.worker=worker;status.textContent='Fitting the proposed map around your entered positions…';
-                layout=await new Promise((resolve,reject)=>{worker.onmessage=e=>resolve(e.data);worker.onerror=e=>reject(Error(e.message));worker.postMessage({pieces,cells:homelandPlots().filter(p=>p.number<=rv)});});
-                worker.terminate();if(placementRun!==run) return;
-            }
-            map=captureMap(layout,input,rv);
-        }
-        checkPhysicalMap(map,rv);
-        if(map.source==='generated' && lastLayout.layout.unplaced.length) throw Error('The calculated map is incomplete.');
-        let currentLayout=null, mapError='';
-        try {currentLayout=bindPhysicalMap(map,lastPlan,input);}
-        catch(e) {mapError=e.message;}
-        const byTile=new Map(currentLayout?.pieces.flatMap(p=>p.members.map(m=>[[m.x,m.y].join(','),m])));
-        const demandMap=map.rooms.map(m=>{
-            const job=byTile.get([m.x,m.y].join(','))||m;
-            const seconds=recipeFor(job.crop)?.electric_seconds;
-            return {...m,busy:!!job.crop||!!job.jobs?.length,potential:seconds && job.cycle ? job.cycle*1.2/seconds : 0};
-        });
-        const ctx={rv,input,inventory,locks,broader,relocate:placeEl('search-relocate').checked,seconds,evaluations,reference:lastPlan,map:[...demandMap,...(map.blocked||[]),{...map.storage,id:'storage',facility:'Storage Unit'}]};
-        const anchorNodes=locks.map(n=>n.facility===generator?{...n,mode:'electric',member:-1,lightning:0}:{...n,mode:n.facility===pole?'electric':'manual'});
-        validatePlacement(anchorNodes,{...ctx,locks:locks.map(n=>({...n,assignmentLocked:false}))});
-        run.counterfactual=locks.some(n=>{
-            if(!n.assignmentLocked || n.facility===pole) return false;
-            const actual=lastPlan.electrical?.equipment.find(e=>e.id===n.id);
-            if(n.facility!==generator) return (n.mode==='electric')!==!!actual?.demand;
-            if(input.aniimo?.startsWith('roster')) {
-                if(n.member===-2) return actual?.member==null;
-                return n.member!==(actual?.member??-1);
-            }
-            return n.lightning!==(actual?.lightning??0);
-        });
-        run.referenceReason=run.counterfactual?'The reference violates electrical assignment locks.':'';
-        if(mapError) {run.counterfactual=true;run.referenceReason='The reference does not fit the fixed map: '+mapError;}
-        if((lastPlan.commitments||[]).some(c=>!c.possible && c.amount>0)) {
-            run.counterfactual=true;run.referenceReason='The reference cannot meet a requested commitment.';
-        }
-        run.incumbent=run.counterfactual?null:lastPlan;run.ctx=ctx;run.map=map;
-        status.textContent='Finding legal generator sites, pole routes and machine groups…';
-        const worker=new Worker(WORKER_URL,{type:'module'});run.worker=worker;
-        clearTimeout(run.timer);
-        let count=0;
-        const finish=(reason)=>{
-            if(placementRun!==run) return;
-            worker.terminate();clearTimeout(run.timer);placementRun=null;placeEl('electric-stop').hidden=true;
-            status.textContent=(run.best?'Best feasible recommendation found. ':run.counterfactual?'No feasible recommendation found under the locks. ':'Keep the current plan. ')+
-                reason+' · '+count+' production solves · '+((performance.now()-start)/1000).toFixed(1)+' s. '+(run.counterfactual?run.referenceReason+' ':'')+
-                (run.best?'':run.compared?'Compared feasible alternatives: '+(run.compared-(run.ties||0))+' lower, '+(run.ties||0)+' tied. ':'No comparable feasible electrical alternative finished. ')+
-                'Heuristic search on '+(map.source==='generated'?'an Aniimax-generated map.':'the saved map.')+
-                (run.times?.length?' Completed evaluations: '+run.times.map(t=>(t/1000).toFixed(2)+' s').join(', ')+'.':'');
-            if(!run.best && !run.counterfactual) placeEl('placement-preview').textContent='Current and recommended: '+run.ctx.reference.achieved.map(([k,v])=>k+' '+Number(v.toPrecision(6))).join(', ')+' · Change 0.';
-            placeEl('placement-apply').hidden=!run.best;
-        };
-        run.finish=finish;
-        placeEl('electric-stop').hidden=false;
-        run.timer=setTimeout(()=>finish('Time budget reached'),Math.max(0,seconds*1000-(performance.now()-start)));
-        worker.onmessage=({data})=>{
-            if(placementRun!==run) return;
-            if(data.progress) {
-                const {plan,nodes,evaluations,ms,stage}=data.progress;count=evaluations;
-                status.textContent='Evaluating configuration '+count+' of '+ctx.evaluations+(stage?' · '+stage:'')+(ms?' · '+(ms/1000).toFixed(2)+' s for this solve':'');
-                if(ms!=null) (run.times??=[]).push(ms);
-                if(plan && !(plan.commitments||[]).some(c=>!c.possible && c.amount>0) && run.incumbent && comparePlans(plan,run.incumbent)<=0) {
-                    try {
-                        bindPhysicalMap({...map,rooms:relocatedRooms(map.rooms,nodes)},plan,input);
-                        run.compared=(run.compared||0)+1;
-                        if(comparePlans(plan,lastPlan)===0) run.ties=(run.ties||0)+1;
-                    } catch(e){run.rejected=e.message;}
-                }
-                if(plan && !(plan.commitments||[]).some(c=>!c.possible && c.amount>0) && (!run.incumbent || comparePlans(plan,run.incumbent)>0)) {
-                    try {
-                        const proposedMap={...map,rooms:relocatedRooms(map.rooms,nodes)};
-                        const layout=bindPhysicalMap(proposedMap,plan,input);
-                        run.best={plan,nodes,layout,map:proposedMap};run.incumbent=plan;previewPlacement(run);
-                    } catch(e) {run.rejected=e.message;}
-                }
-            } else {
-                const reason=!data.ok?data.error:count>=evaluations?'Production solve budget reached':'Generated candidates exhausted';
-                const detail=run.rejected||data.result?.failure;
-                finish(reason+(detail?' · '+detail:''));
-            }
-        };
-        worker.onerror=e=>finish(e.message);
-        worker.postMessage({id:1,type:'electrical_search',payload:ctx});
-    } catch(e) {discardPlacement();status.textContent=e.message;}
-}
-
-function initPlacement(undo) {
-    undoPlacement=undo?.applied===JSON.stringify(placementSettings())?undo:null;
-    placeEl("placement-undo").hidden=!undoPlacement;
-    let draft=null;
-    const picked=()=>placeEl('map-unit').value==='storage'?draft.storage:draft.rooms.find(r=>r.id===placeEl('map-unit').value);
-    const tell=msg=>{placeEl('placement-status').textContent=msg;};
-    const sync=()=>{const r=picked();placeEl('map-x').value=r.x;placeEl('map-y').value=r.y;};
-    function drawBlocks() {
-        placeEl('map-blocks').replaceChildren(...(draft.blocked||[]).map((r,i)=>removableChip('Reserved '+r.w+' × '+r.h,'at '+r.x+', '+r.y,'Remove reserved area',
-            ()=>{draft.blocked.splice(i,1);drawBlocks();})));
-    }
-    placeEl('map-block').onclick=()=>{
-        const rect={x:Number(placeEl('map-x').value),y:Number(placeEl('map-y').value),w:Number(placeEl('blocked-w').value),h:Number(placeEl('blocked-h').value)};
-        (draft.blocked??=[]).push(rect);drawBlocks();
-    };
-    placeEl('map-unit').onchange=sync;
-    placeEl('map-generated').onclick=()=>{
-        adoptedMap=null;saveInputsToStorage();discardPlacement();placeEl('map-fields').hidden=true;
-        if(lastPlan?.success) renderHomelandLayout(lastPlan);
-        tell('Using a generated Homeland layout.');
-    };
-    placeEl('map-load').onclick=()=>{
-        try {
-            if(!lastLayout) throw Error('Wait for the calculated layout.');
-            const input=placementInput(),rv=electricalRv();
-            draft=adoptedMap?.signature===mapSignature(input,rv)?structuredClone(adoptedMap):captureMap(lastLayout.layout,input,rv);
-            const select=placeEl('map-unit');
-            select.replaceChildren(new Option('Storage Unit','storage'),...draft.rooms.map(r=>new Option(r.facility+' ('+r.x+', '+r.y+')',r.id)));
-            placeEl('map-fields').hidden=false;sync();drawBlocks();
-        } catch(e) {tell(e.message);}
-    };
-    placeEl('map-move').onclick=()=>{
-        const r=picked(), dx=Number(placeEl('map-x').value)-r.x,dy=Number(placeEl('map-y').value)-r.y;
-        for(const m of r.group!=null?draft.rooms.filter(v=>v.group===r.group):[r]) {m.x+=dx;m.y+=dy;}
-        tell('Position entered. Save the layout to validate it.');
-    };
-    placeEl('map-rotate').onclick=()=>{
-        const r=picked();
-        if(r.group!=null) return tell('Environment groups retain their orientation.');
-        [r.w,r.h]=[r.h,r.w];r.rotated=!r.rotated;
-    };
-    placeEl('map-save').onclick=()=>{
-        try {
-            if(!draft || draft.signature!==mapSignature(placementInput(),electricalRv())) throw Error('Reload positions for this setup.');
-            checkPhysicalMap(draft,electricalRv());
-            for(const n of electricalNodes.filter(n=>Object.hasOwn(watts,n.facility))) {
-                const r=draft.rooms.find(m=>m.id===n.id);
-                if(!r || r.x!==n.x || r.y!==n.y) throw Error('Keep manually configured consumer positions consistent with the electrical editor.');
-            }
-            bindPhysicalMap(draft,lastPlan,placementInput());
-            adoptedMap={...structuredClone(draft),source:'player'};saveInputsToStorage();discardPlacement();
-            placeEl('map-fields').hidden=true;tell('Player-entered positions saved.');
-        } catch(e) {tell(e.message);}
-    };
-    drawSpares();
-    placeEl('spare-add').onclick=()=>{
-        const facility=placeEl('spare-kind').value,rv=electricalRv();
-        const level=facility===pole?1:Number(placeEl('spare-level').value),lightning=Number(placeEl('spare-lightning').value);
-        if(!Number.isInteger(level)||level<1||level>maxLevel(rv)||!Number.isInteger(lightning)||lightning<1||lightning>4||
-            [...electricalSpares,...electricalNodes].filter(n=>n.facility===facility).length>=limit(facility,rv)) {
-            placeEl('placement-status').textContent='Check the equipment level, Lightning level and RV placement limit.';return;
-        }
-        electricalSpares.push({id:crypto.randomUUID(),facility,level,lightning,member:-2});
-        discardPlacement();drawSpares();saveInputsToStorage();
-    };
-    placeEl('electric-improve').onclick=()=>startPlacement(false);
-    placeEl('electric-best').onclick=()=>startPlacement(true);
-    placeEl('electric-stop').onclick=()=>placementRun?.finish?.('Stopped');
-    placeEl('placement-dismiss').onclick=discardPlacement;
-    placeEl('placement-apply').onclick=()=>{
-        try {
-            const r=recommendation;
-            if(!r || r.stamp!==planningStamp() || !keepsCommitments(r.plan,r.ctx.reference)) throw Error('Setup changed. Search again.');
-            validatePlacement(r.nodes,r.ctx);bindPhysicalMap(r.map,r.plan,r.ctx.input);
-            const old=placementSettings();
-            const nodes=r.nodes.map(({relocated,...n})=>({...n,positionLocked:n.positionLocked??false,assignmentLocked:n.assignmentLocked??false}));
-            const ids=new Set(nodes.map(n=>n.id));
-            const next={electricEnabled:true,electricNodes:nodes,electricalSpares:r.ctx.inventory.filter(n=>!ids.has(n.id)),adoptedMap:{...r.map,source:'adopted'}};
-            applySettings(next,{old,applied:JSON.stringify(next)});
-            placeEl('placement-undo').hidden=false;
-            lastPlanInput={...r.ctx.input,...electricalConfig()};
-            plansBySetup={[selectedAniimoSetup()]:r.plan};showSelectedPlan();
-        } catch(e) {placeEl('placement-status').textContent=e.message;}
-    };
-    placeEl('placement-undo').onclick=()=>{
-        if(!undoPlacement || undoPlacement.applied!==JSON.stringify(placementSettings())) {
-            placeEl('placement-status').textContent='Electrical settings changed after application; undo would overwrite edits.';return;
-        }
-        applySettings(undoPlacement.old,null);placeEl('placement-undo').hidden=true;runFindPlan();
-    };
-}
-
+// Get plan-level input values from the form (facilities/modules/prioritize-byproducts, nothing
+// goal-related, since find_plan doesn't need a target). Currency is always coins: the full
+// release removed Bud Tickets, the only other sellable currency.
 function getPlanInputValues() {
     // `facilityTiers` is the live source of truth for owned counts (kept in sync with the DOM by
     // `attachFacilityTierHandlers`), sent straight through as a list of tiers per facility; see
@@ -3717,7 +3536,7 @@ function getPlanInputValues() {
     if (isSimpleMode()) {
         const { facilities, modules } = simpleSetup(selectedHomeLevel());
         return {
-            ...electricalConfig(), currency: 'coins',
+            currency: 'coins',
             priorities: activePriorities(),
             prioritize_byproducts: false,
             level_up: levelUpInput(),
@@ -3747,7 +3566,7 @@ function getPlanInputValues() {
     };
 
     return {
-        ...electricalConfig(), currency: 'coins',
+        currency: 'coins',
         priorities: activePriorities(),
         prioritize_byproducts: false,
         level_up: levelUpInput(),
@@ -4835,8 +4654,6 @@ function updateRateUnitDisplays() {
 // called once per Calculate click (or facility/currency/module change), not on every goal
 // keystroke.
 function displayPlan(plan) {
-    discardPlacement();
-    document.getElementById("placement-panel").hidden=!plan.success || electricalRv()<12;
     const resultsSection = document.getElementById('results-section');
     const errorEl = document.getElementById('error-message');
     const resultsContent = document.getElementById('results-content');
@@ -4875,7 +4692,7 @@ function displayPlan(plan) {
         const gap = Math.max(0, (plan.upper_bound - plan.rate_per_second) / plan.upper_bound * 100);
         explored.textContent = `Best plan found in the time allowed; the best possible is at most ${gap.toFixed(1)}% higher.`;
     } else {
-        if (plan.electrical) explored.textContent = 'Auto compared electrical and staffed configurations. Global optimality is unproven.';
+        if (plan.electrical) explored.textContent = 'Where the electrical equipment goes comes from a time-limited search, so this plan isn\'t proven the best possible.';
         else {
         const reason = plan.fallback_reason ? ` (${plan.fallback_reason})` : '';
         explored.textContent = `The exact planner couldn't run${reason}, so this plan comes from the backup planner and may not be the very best. Reloading the page usually fixes this.`;
@@ -4930,7 +4747,7 @@ function displayGoal(goalResult) {
 // Solve for the best achievable plan (facilities + currency + modules); the heavier computation,
 // triggered explicitly by the Calculate button or Enter in a facility/module field.
 async function runFindPlan() {
-    discardPlacement();
+    stopElectricSearch();
     if (!wasmReady) {
         showError('Optimizer not ready. Please wait...');
         return;
@@ -5423,7 +5240,6 @@ async function initApp() {
     initSeasonSelect();
     loadInputsFromStorage(savedData);
     initElectrical(savedData);
-    initPlacement(sharedData?null:savedData?.placementUndo);
     attachAutoSave();
     attachFacilityTierHandlers();
     attachModeHandlers();
