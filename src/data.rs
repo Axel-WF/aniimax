@@ -389,7 +389,7 @@ pub fn load_well(path: &Path) -> Result<Vec<ProductionItem>, Box<dyn Error>> {
 }
 
 /// Loads Tidewhisper Sandcastle data (thin wrapper over [`load_workload_raw_material`]); no
-/// byproduct. Pearl needs a Warm environment.
+/// byproduct. Pearl and Quick Pearl need a Warm environment.
 pub fn load_tidewhisper_sandcastle(path: &Path) -> Result<Vec<ProductionItem>, Box<dyn Error>> {
     load_workload_raw_material(path, "Tidewhisper Sandcastle", None)
 }
