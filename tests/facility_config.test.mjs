@@ -59,7 +59,7 @@ test('RV 20 keeps the RV 19 grower limits', () => {
 test('RV 21 to 25 raise the counts the game data lists', () => {
     // RV level: { facility: [count the level before, count from this level on] }
     const expectedByLevel = {
-        21: { 'Woodworking Bench': [4, 5], 'Chimney Kiln': [4, 5] },
+        21: { 'Woodworking Bench': [4, 5], 'Chimney Kiln': [4, 5], 'Crafting Table': [4, 5] },
         23: { 'Floral Windmill': [1, 2] },
         24: { Farmland: [42, 44], Woodland: [21, 22], 'Tidewhisper Sandcastle': [2, 3] },
         25: { 'Nimbus Bed': [2, 3] },
