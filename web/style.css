@@ -3088,9 +3088,17 @@ tr:hover .skip-row,
     color: var(--text);
 }
 
-.summary-section h3 {
+.summary-section > summary {
+    width: fit-content;
     margin: 0.75rem 0 0.35rem;
     font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+}
+
+.summary-section > summary:hover {
+    color: var(--accent);
 }
 
 .summary-section .hint.small {

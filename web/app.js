@@ -2288,7 +2288,7 @@ document.addEventListener('aniimax-language-change', () => {
 async function loadRecipeIndex() {
     try {
         recipeIndex = JSON.parse(await callWorker('get_all_items'))
-            .map(r => ({ name: r.name, facility: r.facility, cost: r.cost || 0, seasonSeedCost: r.season_seed_cost || 0, environment: r.environment || null, jobs: r.jobs || [], ingredients: r.raw_materials || [], amounts: r.required_amount || [], yieldAmount: r.yield_amount || 1, byproduct: r.byproduct_item || null, byproductAmount: r.byproduct?.[1] || 0, turns: r.sell_currency === 'none', season: r.season, level: r.facility_level || 1 }))
+            .map(r => ({ name: r.name, facility: r.facility, cost: r.cost || 0, seasonSeedCost: r.season_seed_cost || 0, environment: r.environment || null, jobs: r.jobs || [], ingredients: r.raw_materials || [], amounts: r.required_amount || [], yieldAmount: r.yield_amount || 1, byproduct: r.byproduct_item || null, byproductAmount: r.byproduct?.[1] || 0, turns: r.sell_currency === 'none', season: r.season, points: r.season_points || 0, level: r.facility_level || 1 }))
             .sort((a, b) => a.facility.localeCompare(b.facility) || a.name.localeCompare(b.name));
         renderRecipeOptions();
         renderSkippedRecipes();
@@ -3051,7 +3051,7 @@ const itemName = name => name === 'coins' ? 'Home Coins' : ITEM_NAMES[name] || p
 function planFlows(plan) {
     const items = new Map();
     const item = name => {
-        if (!items.has(name)) items.set(name, { name, made: 0, used: 0, sold: 0, facilities: new Set(), processed: false });
+        if (!items.has(name)) items.set(name, { name, made: 0, used: 0, sold: 0, points: 0, facilities: new Set(), processed: false });
         return items.get(name);
     };
     const seeds = [];
@@ -3061,6 +3061,8 @@ function planFlows(plan) {
         const batches = (step.busy_units ?? step.facility_count) / step.cycle_time;
         const made = item(madeItem(step.item_name));
         made.made += batches * (recipe?.yieldAmount || 1);
+        // Season points come with every unit obtained, whatever happens to it next.
+        made.points += batches * (recipe?.yieldAmount || 1) * (recipe?.points || 0);
         made.facilities.add(baseFacility(step.facility));
         made.processed ||= (recipe?.ingredients.length || 0) > 0;
         if (recipe?.byproduct && recipe.byproductAmount) {
@@ -3079,10 +3081,9 @@ function planFlows(plan) {
         const name = madeItem(stream.item_name);
         item(name).sold += stream.units_per_second;
         const key = `${name}|${baseFacility(stream.facility)}`;
-        const sale = sales.get(key) || { name, facility: baseFacility(stream.facility), units: 0, coins: 0, points: 0 };
+        const sale = sales.get(key) || { name, facility: baseFacility(stream.facility), units: 0, coins: 0 };
         sale.units += stream.units_per_second;
         sale.coins += stream.rate_per_second;
-        sale.points += stream.units_per_second * (stream.points || 0);
         sales.set(key, sale);
     }
     return {
@@ -3129,8 +3130,9 @@ function renderSummary(plan) {
         stats.push(statTile(`RV ${planContext.target} level-up`, `in ${formatDuration(levelUp.seconds)}`, `${formatNumber(Math.round(levelUp.requirements.find(r => r.name === 'coins')?.need || 0))} Home Coins${materials ? ` and ${materials} material${materials === 1 ? '' : 's'}` : ''}`));
     }
     if (seeds.length) {
-        stats.push(statTile('Seeds per day', seedCoins > 0 ? daily(seedCoins) : 'free',
-            `${seedCoins > 0 ? 'Home Coins' : 'No Home Coins'}${seasonSeeds ? ` + ${daily(seedSeason)} ${planSeason().currency}` : ''} · ${daily(seedCount)} seeds`));
+        const [value, unit] = seedCoins > 0 ? [daily(seedCoins), `Home Coins${seasonSeeds ? ` + ${daily(seedSeason)} ${planSeason().currency}` : ''}`]
+            : seasonSeeds ? [daily(seedSeason), planSeason().currency] : ['free', 'no seed costs'];
+        stats.push(statTile('Seeds per day', value, `${unit} · ${daily(seedCount)} seeds`));
     }
     const net = plan.electrical;
     if (net) {
@@ -3158,27 +3160,31 @@ function renderSummary(plan) {
     const sell = document.getElementById('summary-sell');
     sell.hidden = sales.length === 0;
     if (sales.length) {
-        const points = season && sales.some(s => s.points > 0);
         document.getElementById('summary-sell-table').innerHTML = summaryTable(
-            ['Product', 'Per day', 'Home Coins per day', ...(points ? [`${season.points} per day`] : []), ...(untilHead ? [untilHead] : [])],
+            ['Product', 'Per day', 'Home Coins per day', ...(untilHead ? [untilHead] : [])],
             sales.map(s => [
                 `${itemName(s.name)} <span class="cell-note">${s.facility}</span>`, daily(s.units), daily(s.coins),
-                ...(points ? [s.points > 0 ? daily(s.points) : '—'] : []),
                 ...(levelUp ? [formatNumber(Math.floor(s.units * levelUp.seconds))] : []),
             ]),
-            sales.length > 1 ? ['Total', '', daily(sales.reduce((sum, s) => sum + s.coins, 0)), ...(points ? [daily(sales.reduce((sum, s) => sum + s.points, 0))] : []), ...(levelUp ? [''] : [])] : null,
+            sales.length > 1 ? ['Total', '', daily(sales.reduce((sum, s) => sum + s.coins, 0)), ...(levelUp ? [''] : [])] : null,
         );
     }
 
     const shown = items.filter(i => i.made * SECONDS_PER_HOUR >= 0.05)
         .sort((a, b) => Number(a.processed) - Number(b.processed) || b.made - a.made);
     document.getElementById('summary-resources').hidden = shown.length === 0;
+    // During a season, the points each resource brings in; what the items don't account for comes
+    // from buying the season's seeds.
+    const itemPoints = items.reduce((sum, i) => sum + i.points, 0);
+    const seedPoints = season ? Math.max(0, plan.season_points - itemPoints) : 0;
     document.getElementById('summary-resources-table').innerHTML = summaryTable(
-        ['Resource', 'Made', 'Used', 'Sold', 'Kept'],
+        ['Resource', 'Made', 'Used', 'Sold', 'Kept', ...(season ? [season.points] : [])],
         shown.map(i => [
             `${itemName(i.name)} <span class="cell-note">${[...i.facilities].join(', ')}</span>`,
             hourly(i.made), hourly(i.used), hourly(i.sold), hourly(Math.max(0, i.made - i.used - i.sold)),
+            ...(season ? [i.points > 0 ? hourly(i.points) : '—'] : []),
         ]),
+        season ? [`Total${seedPoints * SECONDS_PER_HOUR >= 0.05 ? ` <span class="cell-note">incl. ${hourly(seedPoints)} from buying seeds</span>` : ''}`, '', '', '', '', hourly(plan.season_points)] : null,
     );
     renderJumpLinks(plan);
 }
@@ -4759,7 +4765,8 @@ function updateRateDisplay(pickUnit = false) {
     // Priorities: one row each, in the player's order, at the selected unit.
     const amount = formatRate;
     const body = rows.map(r => {
-        const why = r.perSecond <= 1e-9 && r.missing ? `<span class="hint small">${r.missing}</span>` : '';
+        const reason = r.missing || (r.starved ? 'Nothing left after the priorities above it. Move it up to get some.' : '');
+        const why = r.perSecond <= 1e-9 && reason ? `<span class="hint small">${reason}</span>` : '';
         // Aniimo EXP names the Growth items making it; an Aniipod row is already named by tier.
         const made = r.target === 'aniimo_exp'
             ? r.items.filter(([, n]) => n > 1e-9).map(([item, n]) => `${amount(n * multiplier)} ${prettyItem(item)}`).join(', ')
@@ -4788,6 +4795,8 @@ function priorityRows(plan) {
         aniimo_exp: planContext?.hasPolisher ? null : 'No Dance Pad Polisher yet',
         aniipods: planContext?.aniipod ? null : 'No Aniipod Maker yet',
     };
+    // A priority below another gets only what that one leaves, which can be nothing at all: Home
+    // Coins above season points uses every plot on whatever earns the most.
     const rows = (plan.priorities || []).map((p, i) => ({
         rank: i + 1,
         target: p.target,
@@ -4796,6 +4805,7 @@ function priorityRows(plan) {
         items: p.items || [],
         streams: p.streams || [],
         missing: missing[p.target] || null,
+        starved: i > 0,
     }));
     if (!rows.some(r => r.target === 'coins')) {
         rows.push({ rank: null, target: 'coins', label: rows.length ? "Home Coins, from what's left" : 'Home Coins', perSecond: plan.rate_per_second, items: [], missing: null });

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Aniimax - Aniimo Production Optimizer</title>
-    <link rel="stylesheet" href="style.css?v=daily-summary">
+    <link rel="stylesheet" href="style.css?v=daily-summary-2">
     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
 <body>
@@ -243,19 +243,19 @@
                             <nav class="jump-links" id="jump-links" aria-label="Plan sections"></nav>
                         </div>
                         <div class="stat-grid" id="summary-stats"></div>
-                        <section class="summary-section" id="summary-buy">
-                            <h3>Buy every day</h3>
+                        <details class="summary-section" id="summary-buy" open>
+                            <summary>Buy every day</summary>
                             <div class="table-wrapper" id="summary-buy-table"></div>
-                        </section>
-                        <section class="summary-section" id="summary-sell">
-                            <h3>Sell every day</h3>
+                        </details>
+                        <details class="summary-section" id="summary-sell" open>
+                            <summary>Sell every day</summary>
                             <div class="table-wrapper" id="summary-sell-table"></div>
-                        </section>
-                        <section class="summary-section" id="summary-resources">
-                            <h3>Resources per hour</h3>
+                        </details>
+                        <details class="summary-section" id="summary-resources" open>
+                            <summary>Resources per hour</summary>
                             <p class="hint small">Everything the plan makes, what goes into other recipes, what's sold, and what's left to keep (level-up materials, Planting and Crafting picks, spare stock).</p>
                             <div class="table-wrapper" id="summary-resources-table"></div>
-                        </section>
+                        </details>
                     </div>
 
                     <div class="card rate-card" id="rate-card">
@@ -715,6 +715,6 @@
             }
         });
     </script>
-    <script type="module" src="app.js?v=daily-summary"></script>
+    <script type="module" src="app.js?v=daily-summary-2"></script>
 </body>
 </html>
