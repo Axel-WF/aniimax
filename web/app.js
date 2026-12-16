@@ -3037,85 +3037,191 @@ function renderLevelUp(plan) {
     rateBlock.style.display = 'none';
 }
 
-// The seeds a plan plants: one seed per planting of each Farmland and Woodland crop, and what
-// they cost. A level-up plan counts them until the level-up is ready; others per the rate
-// card's unit. Mines, Wells and resident facilities aren't planted.
-function renderSeedTable(plan) {
-    const card = document.getElementById('seed-card');
-    const el = document.getElementById('seed-table');
-    const unit = document.getElementById('rate-unit').value;
-    const levelUp = plan.level_up && plan.level_up.seconds > 0 && planContext?.levelUp ? plan.level_up : null;
-    const multiplier = levelUp ? levelUp.seconds : (RATE_UNIT_SECONDS[unit] || RATE_UNIT_SECONDS.second).multiplier;
-    const rows = (plan.coin_items || [])
-        .filter(s => (s.facility === 'Farmland' || s.facility === 'Woodland') && s.status === 'producing' && s.cycle_time > 0)
-        .map(s => {
-            const perSecond = (s.busy_units ?? s.facility_count) / s.cycle_time;
-            const recipe = recipeFor(s.item_name);
-            const cost = recipe?.cost || 0;
-            // Whole seeds when counting to the level-up.
-            const seeds = levelUp ? Math.ceil(perSecond * multiplier) : perSecond * multiplier;
-            const wheat = seeds * (recipe?.seasonSeedCost || 0);
-            return { name: s.item_name, facility: s.facility, plots: s.facility_count, seeds, cost: seeds * cost, wheat };
-        })
-        .sort((a, b) => b.seeds - a.seeds);
-    if (rows.length === 0) {
-        card.style.display = 'none';
-        return;
+const SECONDS_PER_DAY = 86400;
+const SECONDS_PER_HOUR = 3600;
+
+// A plan row's facility without its electrical unit suffix ("Crafting Table / E1").
+const baseFacility = facility => facility.split(' / E')[0];
+const recipeAt = (name, facility) => recipeIndex.find(r => r.name === name && r.facility === baseFacility(facility)) || recipeFor(name);
+const itemName = name => name === 'coins' ? 'Home Coins' : ITEM_NAMES[name] || prettyItem(name);
+
+// What a plan does with every item, per second: how much it makes (byproducts too), feeds into
+// its own recipes and sells; whatever's left is kept (level-up costs, Craft picks, spare stock).
+// Also one seed row per Farmland and Woodland crop, one seed per planting.
+function planFlows(plan) {
+    const items = new Map();
+    const item = name => {
+        if (!items.has(name)) items.set(name, { name, made: 0, used: 0, sold: 0, facilities: new Set(), processed: false });
+        return items.get(name);
+    };
+    const seeds = [];
+    for (const step of plan.coin_items || []) {
+        if (step.status !== 'producing' || !step.item_name || !step.cycle_time) continue;
+        const recipe = recipeAt(step.item_name, step.facility);
+        const batches = (step.busy_units ?? step.facility_count) / step.cycle_time;
+        const made = item(madeItem(step.item_name));
+        made.made += batches * (recipe?.yieldAmount || 1);
+        made.facilities.add(baseFacility(step.facility));
+        made.processed ||= (recipe?.ingredients.length || 0) > 0;
+        if (recipe?.byproduct && recipe.byproductAmount) {
+            const extra = item(recipe.byproduct);
+            extra.made += batches * recipe.byproductAmount;
+            extra.facilities.add(baseFacility(step.facility));
+        }
+        (recipe?.ingredients || []).forEach((name, i) => { item(name).used += batches * (recipe.amounts[i] || 1); });
+        if (PLOT_FACILITIES.has(step.facility)) {
+            seeds.push({ name: step.item_name, plots: step.facility_count, perSecond: batches, cost: recipe?.cost || 0, seasonCost: recipe?.seasonSeedCost || 0 });
+        }
     }
-    const amount = formatRate;
-    const totalCost = rows.reduce((sum, r) => sum + r.cost, 0);
-    const totalWheat = rows.reduce((sum, r) => sum + r.wheat, 0);
-    const totals = [
-        totalCost > 0 ? `${amount(totalCost)} Home Coins` : '',
-        totalWheat > 0 ? `${amount(totalWheat)} ${planSeason().currency}` : '',
-    ].filter(Boolean).join(' + ');
-    card.style.display = 'block';
-    const per = levelUp
-        ? `until RV ${planContext.target}`
-        : { second: 'per second', minute: 'per minute', hour: 'per hour', day: 'per day' }[unit] || 'per second';
-    document.getElementById('seed-card-unit').textContent = `Seeds ${per}: one per planting, for every Farmland and Woodland crop in the plan.`;
-    el.innerHTML = `
-        <table>
-            <thead><tr><th>Crop</th><th>Plots</th><th>Seeds</th><th>Cost</th></tr></thead>
-            <tbody>${rows.map(r => `<tr>
-                <td>${prettyItem(r.name)}</td>
-                <td>${r.plots}</td>
-                <td>${amount(r.seeds)}</td>
-                <td>${r.wheat > 0 ? `${amount(r.wheat)} ${planSeason().currency}` : r.cost > 0 ? `${amount(r.cost)} Home Coins` : 'free'}</td>
-            </tr>`).join('')}</tbody>
-            ${rows.length > 1 && totals ? `<tfoot><tr><td colspan="3">Total</td><td>${totals}</td></tr></tfoot>` : ''}
-        </table>`;
+    const sales = new Map();
+    for (const stream of plan.income_streams || []) {
+        if (!(stream.units_per_second > 0)) continue;
+        const name = madeItem(stream.item_name);
+        item(name).sold += stream.units_per_second;
+        const key = `${name}|${baseFacility(stream.facility)}`;
+        const sale = sales.get(key) || { name, facility: baseFacility(stream.facility), units: 0, coins: 0, points: 0 };
+        sale.units += stream.units_per_second;
+        sale.coins += stream.rate_per_second;
+        sale.points += stream.units_per_second * (stream.points || 0);
+        sales.set(key, sale);
+    }
+    return {
+        items: [...items.values()],
+        seeds: seeds.sort((a, b) => b.perSecond - a.perSecond),
+        sales: [...sales.values()].sort((a, b) => b.coins - a.coins),
+    };
 }
 
-// What each product sold earns in a level-up plan, per hour and by the time the level-up is
-// ready. (Priorities plans show this in the goal card instead.)
-function renderProfitBreakdown(plan) {
-    const card = document.getElementById('profit-card');
-    const report = plan.level_up;
-    const streams = (plan.income_streams || []).filter(s => s.units_per_second > 0);
-    if (!report || streams.length === 0) {
-        card.style.display = 'none';
-        return;
+// A table from a header row, body rows and an optional footer row, each a list of cells.
+function summaryTable(head, rows, foot = null) {
+    const line = (cells, tag) => `<tr>${cells.map(c => `<${tag}>${c}</${tag}>`).join('')}</tr>`;
+    return `<table class="summary-table">
+        <thead>${line(head, 'th')}</thead>
+        <tbody>${rows.map(r => line(r, 'td')).join('')}</tbody>
+        ${foot ? `<tfoot>${line(foot, 'td')}</tfoot>` : ''}
+    </table>`;
+}
+
+// The plan at a glance, above its breakdowns: what it earns, the seeds to buy and the products to
+// sell each day, and every resource it makes per hour. These use fixed units, not the rate unit
+// select, so they read the same however the cards below are set.
+function renderSummary(plan) {
+    const { items, seeds, sales } = planFlows(plan);
+    const levelUp = planContext?.levelUp && plan.level_up?.seconds > 0 ? plan.level_up : null;
+    const untilHead = levelUp ? `Until RV ${planContext.target}` : null;
+    const season = plan.season_points > 1e-12 ? planSeason() : null;
+    const daily = perSecond => formatRate(perSecond * SECONDS_PER_DAY);
+    const hourly = perSecond => perSecond * SECONDS_PER_HOUR >= 0.05 ? formatRate(perSecond * SECONDS_PER_HOUR) : '—';
+
+    const seedCoins = seeds.reduce((sum, s) => sum + s.perSecond * s.cost, 0);
+    const seedSeason = seeds.reduce((sum, s) => sum + s.perSecond * s.seasonCost, 0);
+    const seedCount = seeds.reduce((sum, s) => sum + s.perSecond, 0);
+    // Seeds cost Home Coins, or the season's currency during a season; a column shows both only
+    // when some seed costs the season's currency.
+    const seasonSeeds = seedSeason > 0;
+    const seedCost = (coins, season) => seasonSeeds
+        ? [coins > 0 ? `${formatRate(coins)} Home Coins` : '', season > 0 ? `${formatRate(season)} ${planSeason().currency}` : ''].filter(Boolean).join(' + ') || 'free'
+        : coins > 0 ? formatRate(coins) : 'free';
+
+    const stats = [statTile('Income per day', daily(plan.rate_per_second), `Home Coins after seed costs${season ? ` · + ${daily(plan.season_points)} ${season.points}` : ''}`)];
+    if (levelUp) {
+        const materials = levelUp.requirements.filter(r => r.name !== 'coins').length;
+        stats.push(statTile(`RV ${planContext.target} level-up`, `in ${formatDuration(levelUp.seconds)}`, `${formatNumber(Math.round(levelUp.requirements.find(r => r.name === 'coins')?.need || 0))} Home Coins${materials ? ` and ${materials} material${materials === 1 ? '' : 's'}` : ''}`));
     }
-    card.style.display = 'block';
-    const total = streams.reduce((sum, s) => sum + s.rate_per_second, 0);
-    const rows = [...streams]
-        .sort((a, b) => b.rate_per_second - a.rate_per_second)
-        .map(s => `<tr>
-            <td data-label="Product">${prettyItem(s.item_name)}</td>
-            <td data-label="Facility">${s.facility}</td>
-            <td data-label="Sold per hour">${perHour(s.units_per_second)}</td>
-            <td data-label="Profit per hour">${formatNumber(Math.round(s.rate_per_second * 3600))}</td>
-            <td data-label="Share">${total > 0 ? Math.round(s.rate_per_second / total * 100) : 0}%</td>
-            <td data-label="Profit until RV ${planContext?.target}">${formatNumber(Math.floor(s.rate_per_second * report.seconds))}</td>
-        </tr>`).join('');
-    document.getElementById('profit-breakdown').innerHTML = `
-        <div class="table-wrapper">
-            <table class="facility-plan-table">
-                <thead><tr><th>Product</th><th>Facility</th><th>Sold per hour</th><th>Profit per hour</th><th>Share</th><th>Profit until RV ${planContext?.target}</th></tr></thead>
-                <tbody>${rows}</tbody>
-            </table>
-        </div>`;
+    if (seeds.length) {
+        stats.push(statTile('Seeds per day', seedCoins > 0 ? daily(seedCoins) : 'free',
+            `${seedCoins > 0 ? 'Home Coins' : 'No Home Coins'}${seasonSeeds ? ` + ${daily(seedSeason)} ${planSeason().currency}` : ''} · ${daily(seedCount)} seeds`));
+    }
+    const net = plan.electrical;
+    if (net) {
+        const supply = net.grids.reduce((sum, g) => sum + g.supply, 0);
+        const demand = net.grids.reduce((sum, g) => sum + g.demand, 0);
+        const short = net.grids.some(g => g.demand && g.efficiency < 1 - 1e-9);
+        stats.push(statTile('Electricity', `${formatWatts(supply)} / ${formatWatts(demand)}`, `${net.electric_units.length} machine${net.electric_units.length === 1 ? '' : 's'} on electricity${short ? ' · a grid is short of power' : ''}`, short ? 'short' : 'ok'));
+    }
+    document.getElementById('summary-stats').innerHTML = stats.join('');
+
+    const buy = document.getElementById('summary-buy');
+    buy.hidden = seeds.length === 0;
+    if (seeds.length) {
+        document.getElementById('summary-buy-table').innerHTML = summaryTable(
+            ['Seed', 'Plots', 'Per day', seasonSeeds ? 'Cost per day' : 'Home Coins per day', ...(untilHead ? [untilHead] : [])],
+            seeds.map(s => [
+                itemName(s.name), s.plots, daily(s.perSecond),
+                seedCost(s.perSecond * s.cost * SECONDS_PER_DAY, s.perSecond * s.seasonCost * SECONDS_PER_DAY),
+                ...(levelUp ? [formatNumber(Math.ceil(s.perSecond * levelUp.seconds))] : []),
+            ]),
+            seeds.length > 1 ? ['Total', '', daily(seedCount), seedCost(seedCoins * SECONDS_PER_DAY, seedSeason * SECONDS_PER_DAY), ...(levelUp ? [formatNumber(seeds.reduce((sum, s) => sum + Math.ceil(s.perSecond * levelUp.seconds), 0))] : [])] : null,
+        );
+    }
+
+    const sell = document.getElementById('summary-sell');
+    sell.hidden = sales.length === 0;
+    if (sales.length) {
+        const points = season && sales.some(s => s.points > 0);
+        document.getElementById('summary-sell-table').innerHTML = summaryTable(
+            ['Product', 'Per day', 'Home Coins per day', ...(points ? [`${season.points} per day`] : []), ...(untilHead ? [untilHead] : [])],
+            sales.map(s => [
+                `${itemName(s.name)} <span class="cell-note">${s.facility}</span>`, daily(s.units), daily(s.coins),
+                ...(points ? [s.points > 0 ? daily(s.points) : '—'] : []),
+                ...(levelUp ? [formatNumber(Math.floor(s.units * levelUp.seconds))] : []),
+            ]),
+            sales.length > 1 ? ['Total', '', daily(sales.reduce((sum, s) => sum + s.coins, 0)), ...(points ? [daily(sales.reduce((sum, s) => sum + s.points, 0))] : []), ...(levelUp ? [''] : [])] : null,
+        );
+    }
+
+    const shown = items.filter(i => i.made * SECONDS_PER_HOUR >= 0.05)
+        .sort((a, b) => Number(a.processed) - Number(b.processed) || b.made - a.made);
+    document.getElementById('summary-resources').hidden = shown.length === 0;
+    document.getElementById('summary-resources-table').innerHTML = summaryTable(
+        ['Resource', 'Made', 'Used', 'Sold', 'Kept'],
+        shown.map(i => [
+            `${itemName(i.name)} <span class="cell-note">${[...i.facilities].join(', ')}</span>`,
+            hourly(i.made), hourly(i.used), hourly(i.sold), hourly(Math.max(0, i.made - i.used - i.sold)),
+        ]),
+    );
+    renderJumpLinks(plan);
+}
+
+// Links from the summary to each breakdown below it that this plan shows.
+function renderJumpLinks(plan) {
+    const links = [
+        ['rate-card', planContext?.levelUp ? 'Level-up' : 'Rates'],
+        ['aniimo-card', 'Aniimo'],
+        ['facility-card', 'Facilities'],
+        ...(plan.electrical ? [['electric-card', 'Electricity']] : []),
+        ['layout-card', 'Layout'],
+        ...(plan.level_up ? [] : [['goal-section', 'Goal']]),
+    ];
+    document.getElementById('jump-links').innerHTML = links.map(([id, label]) => `<a href="#${id}">${label}</a>`).join('');
+}
+
+// The electricity breakdown: each grid's power, then every placed generator, pole and machine.
+function renderElectricCard(plan) {
+    const card = document.getElementById('electric-card');
+    const net = plan.electrical;
+    card.hidden = !net;
+    if (!net) return;
+    document.getElementById('electric-grids').innerHTML = gridTiles(net);
+    document.getElementById('electric-equipment').innerHTML = net.equipment.map(n => {
+        let runs, power = '—';
+        if (n.facility === generator) {
+            runs = n.member != null && roster[n.member] ? `Worked by ${rosterLabel(roster[n.member], n.member)}` : n.lightning ? `Lightning ${n.lightning} Aniimo` : 'Unstaffed';
+            power = n.supply ? `+${formatWatts(n.supply)}` : '—';
+        } else if (n.facility === pole) {
+            runs = 'Carries power';
+        } else {
+            runs = n.active ? 'Electricity' : 'Aniimo';
+            if (n.demand) power = `−${formatWatts(n.demand)}`;
+        }
+        return `<tr${n.active || n.facility === generator || n.facility === pole ? '' : ' class="muted"'}>
+            <td>${n.facility} ${n.number}</td>
+            <td>${n.facility === pole ? '—' : n.level}</td>
+            <td>${n.grid ? `Grid ${n.grid}` : '—'}</td>
+            <td>${power}</td>
+            <td>${runs}</td>
+        </tr>`;
+    }).join('');
 }
 
 // Get plan-level input values from the form (facilities/modules/prioritize-byproducts, nothing
@@ -3132,12 +3238,30 @@ function electricalConfig() {
     return document.getElementById('electric-on').checked && electricalRv() >= 12
         ? { electricity: { nodes: structuredClone(electricalNodes), rv: electricalRv() } } : {};
 }
-function gridSummary(network) {
-    return network.grids.map((g,i) => `Grid ${i+1}: ${g.supply.toFixed(0)} W supplied / ${g.demand} W demand (${g.demand ? (100*g.efficiency).toFixed(1)+'%' : 'idle'})`).join(' · ');
+const formatWatts = w => `${formatNumber(Math.round(w))} W`;
+
+// One tile per grid: how well it's powered, and the watts behind that. Grids drawing less than
+// they need are flagged.
+function gridTiles(network) {
+    return network.grids.map((g, i) => {
+        const tone = !g.demand ? 'idle' : g.efficiency < 1 - 1e-9 ? 'short' : 'ok';
+        const value = g.demand ? `${(100 * g.efficiency).toFixed(1)}%` : 'Idle';
+        const note = g.demand ? `${formatWatts(g.supply)} supplied · ${formatWatts(g.demand)} used` : `${formatWatts(g.supply)} supplied · nothing connected`;
+        return statTile(`Grid ${i + 1}`, value, note, tone);
+    }).join('');
 }
+
+// A labelled figure in a stat grid; `tone` is "ok", "short" or "idle".
+function statTile(label, value, note = '', tone = '') {
+    return `<div class="stat${tone ? ` ${tone}` : ''}"><span class="stat-label">${label}</span><span class="stat-value">${value}</span>${note ? `<span class="stat-note">${note}</span>` : ''}</div>`;
+}
+
+// The placed-equipment editor: one table row per generator, pole or machine, with its level, what
+// it runs on, who staffs it, its tile and its locks.
 function renderElectrical() {
     const rv=electricalRv(), enabled=document.getElementById('electric-on');
     enabled.disabled=rv<12;
+    document.getElementById('electric-locked').hidden=!enabled.disabled;
     const controls=document.getElementById('electric-controls');
     controls.hidden=!enabled.checked || enabled.disabled;
     if (controls.hidden) return;
@@ -3146,45 +3270,53 @@ function renderElectrical() {
     const picker=document.getElementById('electric-kind'), previous=picker.value;
     picker.replaceChildren(...kinds.map(k=>new Option(k,k)));
     if (kinds.includes(previous)) picker.value=previous;
-    const rows=document.getElementById('electric-rows');
-    rows.replaceChildren();
-    electricalNodes.forEach((n,i)=>{
-        const row=document.createElement('div');
-        row.className='input-row';
-        row.append(document.createTextNode(n.facility+' '));
+    const custom=selectedSetupTab()==='custom';
+    document.getElementById('electric-staff-head').textContent=custom ? 'Worker' : 'Lightning';
+    document.getElementById('electric-table').hidden=!electricalNodes.length;
+    document.getElementById('electric-rows').replaceChildren(...electricalNodes.map((n,i)=>{
+        const row=document.createElement('tr');
+        const cell=(...content)=>{const td=document.createElement('td');td.append(...content);row.append(td);return td;};
         const field=(key,label,options)=>{
             const el=document.createElement(options?'select':'input');
             if (options) options.forEach(([value,text])=>el.add(new Option(text,value)));
-            else { el.type='number'; el.step='0.25'; el.style.width='5em'; }
+            else { el.type='number'; el.step='0.25'; el.min='0'; }
             el.value=n[key]; el.setAttribute('aria-label',label+' '+n.facility);
             el.onchange=()=>{n[key]=key==='mode'?el.value:Number(el.value);renderElectrical();saveInputsToStorage();};
-            const wrapper=document.createElement('label');wrapper.append(label+' ',el);row.append(wrapper);
+            return el;
         };
-        if (n.facility!==pole) {
+        cell(n.facility).className='electric-name';
+        if (n.facility===pole) cell('—');
+        else {
             const levels=n.facility===generator ? Array.from({length:maxLevel(rv)},(_,j)=>j+1) : [...new Set((facilities[n.facility]||[]).filter(t=>t.count).map(t=>t.level))];
-            field('level','Level',levels.map(l=>[l,l]));
+            cell(field('level','Level',levels.map(l=>[l,l])));
         }
-        if (n.facility===generator) {
-            field('mode','Generator',[['electric','Always staffed'],['auto','Auto staffing']]);
-            field('lightning','Lightning (Best / Minimum)', [0,1,2,3,4].map(l=>[l,l]));
-            field('member','Roster worker',[[-2,'Auto select'],[-1,'Unstaffed'],...roster.map((a,j)=>[j,a.name||'Aniimo '+(j+1)]).filter(([j])=>roster[j].abilities.Lightning)]);
-        } else if (n.facility!==pole) field('mode','Operation',[['electric','E-mode'],['manual','Aniimo'],['auto','Auto']]);
-        field('x','X');field('y','Y');
-        for (const [key,label] of [['positionLocked','Lock position'],['assignmentLocked','Lock assignment']]) {
+        if (n.facility===generator) cell(field('mode','Generator',[['electric','Always staffed'],['auto','Auto staffing']]));
+        else if (n.facility===pole) cell('Carries power');
+        else cell(field('mode','Operation',[['electric','Electricity'],['manual','Aniimo'],['auto','Auto']]));
+        if (n.facility!==generator) cell('—');
+        else if (custom) cell(field('member','Roster worker',[[-2,'Auto select'],[-1,'Unstaffed'],...roster.map((a,j)=>[j,a.name||'Aniimo '+(j+1)]).filter(([j])=>roster[j].abilities.Lightning)]));
+        else cell(field('lightning','Lightning level',[0,1,2,3,4].map(l=>[l,l])));
+        cell(field('x','X'));cell(field('y','Y'));
+        const locks=cell();locks.className='electric-locks';
+        for (const [key,label] of [['positionLocked','Position'],['assignmentLocked','Job']]) {
             if (key==='assignmentLocked' && n.facility===pole) continue;
             const box=document.createElement('input');box.type='checkbox';box.checked=n[key]??(key==='positionLocked'||n.mode!=='auto');
             box.onchange=()=>{n[key]=box.checked;saveInputsToStorage();};
-            const text=document.createElement('label');text.append(box,label);row.append(text);
+            const text=document.createElement('label');text.append(box,label);locks.append(text);
         }
-        const remove=document.createElement('button');remove.type='button';remove.textContent='Remove';
+        const remove=document.createElement('button');remove.type='button';remove.className='row-remove';remove.textContent='✕';
+        remove.setAttribute('aria-label','Remove '+n.facility);remove.title='Remove';
         remove.onclick=()=>{electricalNodes.splice(i,1);renderElectrical();saveInputsToStorage();};
-        row.append(remove);rows.append(row);
-    });
+        cell(remove);
+        return row;
+    }));
     const preview=document.getElementById('electric-preview');
     try {
         const net=gridPlan({...electricalConfig(),facilities,...aniimoInput(selectedAniimoSetup())},new Set());
-        preview.textContent=gridSummary(net)+(electricalNodes.some(n=>n.mode==='auto'||n.member===-2 && selectedSetupTab()==='custom')?' · Auto assignments appear after Calculate.':'');
-    } catch(e) {preview.textContent=e.message;}
+        const auto=electricalNodes.some(n=>n.mode==='auto'||n.member===-2 && custom);
+        preview.innerHTML=(net.grids.length ? `<div class="stat-grid">${gridTiles(net)}</div>` : '')+
+            (auto ? '<p class="hint small">Auto choices appear after you find the best plan.</p>' : '');
+    } catch(e) {preview.innerHTML=`<p class="electric-error">${escapeText(e.message)}</p>`;}
 }
 function initElectrical(data) {
     electricalSpares=(data?.electricalSpares||[]).filter(n=>n && [generator,pole].includes(n.facility));
@@ -3197,7 +3329,6 @@ function initElectrical(data) {
         electricalNodes.push({id:crypto.randomUUID(),facility,level,lightning:3,member:-2,mode:'electric',x:40+electricalNodes.length%5*6,y:45+Math.floor(electricalNodes.length/5)*6});
         renderElectrical();saveInputsToStorage();
     };
-    document.getElementById('electric-editor').ontoggle=renderElectrical;
     document.addEventListener('change',e=>{
         if (!e.target.closest('#electric-rows')) renderElectrical();
         if (e.target.id==='electric-on') saveInputsToStorage();
@@ -3313,13 +3444,18 @@ function applySettings(s,undo) {
     placeEl('electric-on').checked=s.electricEnabled;
     clearShareHash();renderElectrical();drawSpares();
 }
+// A removable chip, like the skipped-recipe chips.
+function removableChip(text,detail,label,onRemove) {
+    const chip=document.createElement('span');chip.className='skip-chip';chip.append(text);
+    if(detail) {const note=document.createElement('span');note.className='skip-chip-facility';note.textContent=detail;chip.append(' ',note);}
+    const button=document.createElement('button');button.type='button';button.textContent='✕';
+    button.setAttribute('aria-label',label);button.title=label;button.onclick=onRemove;
+    chip.append(button);
+    return chip;
+}
 function drawSpares() {
-    placeEl('spare-list').replaceChildren(...electricalSpares.map(n=>{
-        const button=document.createElement('button');button.type='button';
-        button.textContent='Remove '+n.facility+(n.facility===generator?' Lv'+n.level:'');
-        button.onclick=()=>{electricalSpares=electricalSpares.filter(s=>s.id!==n.id);saveInputsToStorage();drawSpares();discardPlacement();};
-        return button;
-    }));
+    placeEl('spare-list').replaceChildren(...electricalSpares.map(n=>removableChip(n.facility,n.facility===generator?'Lv '+n.level+' · Lightning '+n.lightning:'','Remove '+n.facility,
+        ()=>{electricalSpares=electricalSpares.filter(s=>s.id!==n.id);saveInputsToStorage();drawSpares();discardPlacement();})));
 }
 function discardPlacement() {
     if(placementRun) {placementRun.worker?.terminate();clearTimeout(placementRun.timer);placementRun=null;}
@@ -3356,8 +3492,8 @@ function previewPlacement(run) {
     const workers=p=>(p.coin_items||[]).filter(r=>r.status==='producing' && (r.crew!=null || r.aniimo)).map(r=>[r.facility,r.item_name,r.crew!=null?'Roster #'+(r.crew+1):r.aniimo.ability+' '+r.aniimo.level,fmt(r.busy_units??r.facility_count)+' workers'].join(' · '));
     const before=workers(ref),after=workers(plan);
     placeEl('placement-preview').innerHTML=table(['Objective','Current','Proposed','Change'],scores)+
-        '<p>'+escapeText(gridSummary(plan.electrical))+'</p>'+table(['Equipment','Map tiles','Assignment','Grid'],changes)+
-        homelandSvg(layout,run.ctx.rv)+'<details><summary>Recipe and worker changes</summary>'+
+        '<div class="stat-grid">'+gridTiles(plan.electrical)+'</div>'+table(['Equipment','Map tiles','Assignment','Grid'],changes)+
+        homelandSvg(layout,run.ctx.rv)+'<details class="explain"><summary>Recipe and worker changes</summary>'+
         table(['Recipe','Current batches/h','Proposed batches/h','Output change/h'],recipes)+
         table(['Assignment change','Worker and facility'],[...before.filter(x=>!after.includes(x)).map(x=>['Released',x]),...after.filter(x=>!before.includes(x)).map(x=>['Assigned',x])])+'</details>';
     placeEl('placement-dismiss').hidden=false;
@@ -3484,11 +3620,8 @@ function initPlacement(undo) {
     const tell=msg=>{placeEl('placement-status').textContent=msg;};
     const sync=()=>{const r=picked();placeEl('map-x').value=r.x;placeEl('map-y').value=r.y;};
     function drawBlocks() {
-        placeEl('map-blocks').replaceChildren(...(draft.blocked||[]).map((r,i)=>{
-            const button=document.createElement('button');button.type='button';
-            button.textContent='Remove reserved '+r.w+' × '+r.h+' at '+r.x+', '+r.y;
-            button.onclick=()=>{draft.blocked.splice(i,1);drawBlocks();};return button;
-        }));
+        placeEl('map-blocks').replaceChildren(...(draft.blocked||[]).map((r,i)=>removableChip('Reserved '+r.w+' × '+r.h,'at '+r.x+', '+r.y,'Remove reserved area',
+            ()=>{draft.blocked.splice(i,1);drawBlocks();})));
     }
     placeEl('map-block').onclick=()=>{
         const rect={x:Number(placeEl('map-x').value),y:Number(placeEl('map-y').value),w:Number(placeEl('blocked-w').value),h:Number(placeEl('blocked-h').value)};
@@ -4681,7 +4814,6 @@ function updateRateUnitDisplays() {
     updateRateDisplay();
     renderImprovements();
     if (lastPlan && lastPlan.success) {
-        renderSeedTable(lastPlan);
         renderLevelUp(lastPlan);
     }
     if (lastGoalResult) {
@@ -4695,7 +4827,6 @@ function updateRateUnitDisplays() {
 function displayPlan(plan) {
     discardPlacement();
     document.getElementById("placement-panel").hidden=!plan.success || electricalRv()<12;
-    document.getElementById('electric-result').textContent=plan.electrical ? gridSummary(plan.electrical)+' — '+plan.electrical.equipment.map(n=>n.facility+' #'+n.number+': '+(n.facility===generator?n.supply.toFixed(0)+' W'+(n.member!=null?' (roster #'+(n.member+1)+')':''):n.grid?'grid '+n.grid:'Aniimo')).join(', ') : '';
     const resultsSection = document.getElementById('results-section');
     const errorEl = document.getElementById('error-message');
     const resultsContent = document.getElementById('results-content');
@@ -4757,9 +4888,9 @@ function displayPlan(plan) {
     skippedEl.textContent = skipped.length ? `Skipping ${skipped.map(prettyItem).join(', ')}.` : '';
     renderPlanCommitments(plan);
 
-    renderSeedTable(plan);
+    renderSummary(plan);
     renderLevelUp(plan);
-    renderProfitBreakdown(plan);
+    renderElectricCard(plan);
     renderFacilityPlan(plan);
     renderAniimoSummary(plan);
     // The page stays where the player is; the results appear without scrolling to them.

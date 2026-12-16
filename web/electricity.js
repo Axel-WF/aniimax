@@ -1,5 +1,5 @@
 import {overlaps} from './layout.js';
-import { FACILITY_FOOTPRINTS, HOMELAND_PLOTS, HOMELAND_PLOT_SIZE } from './facility-config.js';
+import { FACILITY_FOOTPRINTS, HOMELAND_PLOTS, HOMELAND_PLOT_SIZE, MAX_HOME_LEVEL } from './facility-config.js';
 
 export const watts = Object.freeze({
     Mine: 30, Well: 30, 'Aniipod Maker': 30, 'Dance Pad Polisher': 30,
@@ -20,7 +20,7 @@ export {overlaps} from './layout.js';
 
 export function insideHomeland({x,y,w,h},rv) {
     if (![x,y,w,h].every(v=>Number.isFinite(v)&&Number.isInteger(v*4)) || w<=0 || h<=0 ||
-        !Number.isInteger(rv) || rv<1 || rv>22 || x<0 || y<0 || x+w>80 || y+h>60) return false;
+        !Number.isInteger(rv) || rv<1 || rv>MAX_HOME_LEVEL || x<0 || y<0 || x+w>80 || y+h>60) return false;
     for(let row=Math.floor(y/HOMELAND_PLOT_SIZE.h);row<Math.ceil((y+h)/HOMELAND_PLOT_SIZE.h);row++)
         for(let col=Math.floor(x/HOMELAND_PLOT_SIZE.w);col<Math.ceil((x+w)/HOMELAND_PLOT_SIZE.w);col++)
             if(HOMELAND_PLOTS[row][col]>rv) return false;

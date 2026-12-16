@@ -107,16 +107,6 @@ header h1 {
     margin-bottom: 0.5rem;
 }
 
-.disclaimer {
-    color: var(--text-muted);
-    font-size: 0.8rem;
-    font-style: italic;
-    margin-bottom: 2rem;
-    padding: 0.75rem;
-    border: 1px solid var(--border);
-    background: transparent;
-}
-
 /* Typography */
 h2 {
     font-size: 1.2rem;
@@ -1191,23 +1181,6 @@ footer {
     margin-top: -1.5rem;
 }
 
-.disclaimer {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
-    font-style: normal;
-    color: var(--warning);
-    border-color: color-mix(in srgb, var(--warning) 45%, transparent);
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--warning) 9%, var(--surface));
-    margin-bottom: 1.5rem;
-}
-
-.disclaimer-icon {
-    font-size: 0.95rem;
-    line-height: 1.2;
-}
-
 /* Segmented tabs built from radio labels. */
 .tabs {
     display: inline-flex;
@@ -2279,35 +2252,6 @@ tr:hover .skip-row,
     margin: 0;
 }
 
-/* Seeds a plan plants, in their own card. */
-.seed-table {
-    margin-top: 0.5rem;
-}
-
-.seed-table table {
-    width: 100%;
-    max-width: 32rem;
-    border-collapse: collapse;
-    font-size: 0.85rem;
-}
-
-.seed-table th {
-    text-align: left;
-    font-weight: 500;
-    font-size: 0.75rem;
-    color: var(--text-muted);
-    padding: 0.2rem 0.5rem 0.2rem 0;
-}
-
-.seed-table td {
-    padding: 0.25rem 0.5rem 0.25rem 0;
-    border-top: 1px solid var(--border);
-}
-
-.seed-table tfoot td {
-    font-weight: 600;
-}
-
 /* Priorities: a ranked, draggable list. */
 .priority-list {
     list-style: none;
@@ -3057,3 +3001,308 @@ tr:hover .skip-row,
 }
 
 #facilities-modal-container [hidden] { display: none; }
+
+.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+/* Stat tiles: a label, a figure and a note, in a wrapping grid. */
+.stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 0.6rem;
+    margin: 0.5rem 0 1rem;
+}
+
+.stat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.7rem 0.85rem;
+    background: var(--surface-2);
+    border-radius: 10px;
+    border-left: 3px solid transparent;
+}
+
+.stat.ok {
+    border-left-color: var(--success);
+}
+
+.stat.short {
+    border-left-color: var(--warning);
+}
+
+.stat.idle {
+    border-left-color: var(--border);
+}
+
+.stat-label {
+    font-size: 0.7rem;
+    color: var(--text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.stat-value {
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+
+.stat.short .stat-value {
+    color: var(--warning);
+}
+
+.stat-note {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+/* The daily summary at the top of the results. */
+.summary-card .card-head {
+    align-items: baseline;
+}
+
+.jump-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+}
+
+.jump-links a {
+    padding: 0.15rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    text-decoration: none;
+}
+
+.jump-links a:hover {
+    border-color: var(--accent);
+    color: var(--text);
+}
+
+.summary-section h3 {
+    margin: 0.75rem 0 0.35rem;
+    font-size: 0.95rem;
+}
+
+.summary-section .hint.small {
+    margin: 0 0 0.35rem;
+}
+
+.card .summary-table th,
+.card .summary-table td {
+    padding: 0.4rem 0.5rem;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.card .summary-table th {
+    white-space: normal;
+    vertical-align: bottom;
+}
+
+.card .summary-table th:first-child,
+.card .summary-table td:first-child {
+    padding-left: 0;
+    text-align: left;
+    white-space: normal;
+}
+
+.card .summary-table tfoot td {
+    border-top: 1px solid var(--border);
+    border-bottom: none;
+    font-weight: 600;
+}
+
+.cell-note {
+    display: block;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+}
+
+/* Electricity, in the setup and in the results. */
+.electric-editor #electric-controls {
+    margin-top: 0.75rem;
+}
+
+.card .electric-table th,
+.card .electric-table td {
+    padding: 0.35rem 0.4rem;
+    vertical-align: middle;
+}
+
+.card .electric-table .electric-name {
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.electric-table select,
+.electric-table input[type="number"] {
+    padding: 0.25rem 0.35rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.82rem;
+}
+
+.electric-table input[type="number"] {
+    width: 4.2rem;
+}
+
+.electric-table select:focus,
+.electric-table input:focus {
+    outline: none;
+    border-color: var(--accent);
+}
+
+.electric-locks {
+    white-space: nowrap;
+}
+
+.electric-locks label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    margin-right: 0.5rem;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+
+.row-remove {
+    width: 1.4rem;
+    height: 1.4rem;
+    padding: 0;
+    background: none;
+    border: none;
+    border-radius: 50%;
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    cursor: pointer;
+}
+
+.row-remove:hover {
+    background: var(--border);
+    color: var(--text);
+}
+
+.skip-add select {
+    flex: 1;
+    min-width: 0;
+    padding: 0.5rem 0.7rem;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.9rem;
+}
+
+.electric-preview .stat-grid {
+    margin-bottom: 0.25rem;
+}
+
+.electric-error {
+    margin: 0.6rem 0 0;
+    font-size: 0.82rem;
+    color: var(--warning);
+}
+
+#electric-card tr.muted td {
+    color: var(--text-muted);
+}
+
+/* A card that opens and closes from its heading. */
+.collapsible-card > summary {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    list-style: none;
+}
+
+.collapsible-card > summary::-webkit-details-marker {
+    display: none;
+}
+
+.collapsible-card > summary::before {
+    content: '';
+    width: 0.45rem;
+    height: 0.45rem;
+    border-right: 2px solid var(--text-muted);
+    border-bottom: 2px solid var(--text-muted);
+    transform: rotate(-45deg);
+    transition: transform 0.15s;
+}
+
+.collapsible-card[open] > summary::before {
+    transform: rotate(45deg);
+}
+
+.collapsible-card > summary h2 {
+    margin: 0;
+}
+
+.collapsible-card[open] > summary {
+    margin-bottom: 0.75rem;
+}
+
+.button-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.5rem 0 0.75rem;
+}
+
+.button-row:not(:has(button:not([hidden]))) {
+    display: none;
+}
+
+.skip-add-btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+}
+
+.skip-add-btn.primary:hover {
+    filter: brightness(1.08);
+}
+
+.input-field.input-action {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: flex-end;
+}
+
+.check-line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+    font-size: 0.88rem;
+}
+
+#placement-panel h3 {
+    font-size: 0.95rem;
+    margin: 1rem 0 0.5rem;
+}
+
+#placement-status:empty {
+    display: none;
+}
+
+@media (max-width: 600px) {
+    .input-row {
+        flex-wrap: wrap;
+    }
+}
