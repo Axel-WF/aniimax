@@ -2061,6 +2061,29 @@ tr:hover .skip-row,
     color: var(--text-muted);
 }
 
+.forced-recipes {
+    margin-top: 1rem;
+}
+
+#season-force-recipe {
+    flex: 1;
+    min-width: 0;
+}
+
+#season-force-warning:not([hidden]) {
+    margin-top: 0.5rem;
+    color: var(--error, #a33);
+}
+
+#season-force-notice {
+    margin-top: 0.5rem;
+    color: var(--warning);
+}
+
+#season-force-notice p {
+    margin: 0 0 0.3rem;
+}
+
 /* Special recipes: one checkbox each. */
 .special-grid {
     display: grid;
@@ -2196,7 +2219,8 @@ tr:hover .skip-row,
     padding-left: 1.1rem;
 }
 
-.plan-committed li.unmet {
+.plan-committed li.unmet,
+.plan-committed li.alternate {
     color: var(--warning);
 }
 

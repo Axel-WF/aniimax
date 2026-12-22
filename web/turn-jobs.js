@@ -33,6 +33,9 @@ export function allocateTurnJobs(rows, owned) {
         }
         if (remaining > 1e-6) fractions.push({ ...row, busy: remaining });
     });
+    // The busiest first, then the rest onto the least busy machines, so a small job shares with
+    // other small jobs instead of interrupting a machine that's busy all day.
+    fractions.sort((a, b) => b.busy - a.busy);
     fractions.forEach(row => {
         let remaining = row.busy;
         if (nextEmpty < machines.length) {
@@ -41,7 +44,7 @@ export function allocateTurnJobs(rows, owned) {
             nextEmpty++;
             return;
         }
-        for (const machine of machines) {
+        for (const machine of [...machines].sort((a, b) => a.busy - b.busy)) {
             const share = Math.min(remaining, 1 - machine.busy);
             if (share <= 1e-6) continue;
             machine.busy += share;

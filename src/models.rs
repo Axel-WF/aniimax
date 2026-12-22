@@ -1212,6 +1212,8 @@ pub struct FacilityCounts {
     crew: Option<Crew>,
     /// What the player makes whatever the plan would rather do (see [`Commitment`]).
     commitments: Vec<Commitment>,
+    /// Recipes, by base name, that may share a machine (see [`FacilityCounts::set_alternating`]).
+    alternating: std::collections::HashSet<String>,
 }
 
 /// Something the player makes whatever the plan would rather do, and the plan works around: e.g.
@@ -1243,6 +1245,7 @@ impl Default for FacilityCounts {
             default_tier: (1, 1),
             crew: None,
             commitments: Vec::new(),
+            alternating: std::collections::HashSet::new(),
         }
     }
 }
@@ -1268,6 +1271,18 @@ impl FacilityCounts {
     /// What the player makes whatever the plan would rather do.
     pub fn commitments(&self) -> &[Commitment] {
         &self.commitments
+    }
+
+    /// Lets these recipes (base names) alternate with whatever else runs on a machine, rather than
+    /// each taking whole machines: daily orders need only minutes of machine time a day.
+    pub fn set_alternating(&mut self, recipes: std::collections::HashSet<String>) -> &mut Self {
+        self.alternating = recipes;
+        self
+    }
+
+    /// Whether `recipe` may share a machine with other recipes (see [`Self::set_alternating`]).
+    pub fn alternates(&self, recipe: &ProductionItem) -> bool {
+        self.alternating.contains(base_item_name(&recipe.name))
     }
 
     /// Creates an empty `FacilityCounts` (every facility defaults to count=1, level=1).

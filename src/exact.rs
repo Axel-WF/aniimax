@@ -385,22 +385,13 @@ pub struct CommitmentStatus {
 /// make it.
 pub fn commitment_status(items: &[ProductionItem], facility_counts: &FacilityCounts, module_levels: &ModuleLevels) -> Vec<CommitmentStatus> {
     let all: HashMap<&str, &ProductionItem> = items.iter().map(|i| (i.name.as_str(), i)).collect();
-    // A crop that wants a growing environment can only be kept if a building here provides it
-    // (a crop with a slower uncovered variant is covered by that).
-    let environment_owned = |recipe: &ProductionItem| {
-        let Some(environment) = recipe.environment.as_deref() else { return true };
-        !ENVIRONMENT_GATED_FACILITIES.iter().any(|(f, _)| *f == recipe.facility)
-            || ENVIRONMENT_BUILDINGS
-                .iter()
-                .any(|(building, modes)| modes.contains(&environment) && facility_counts.get_count(building) > 0)
-    };
     let mut statuses: Vec<CommitmentStatus> = Vec::new();
     // Season seeds a day for each pick's units kept busy all day, on its cheapest recipe.
     let mut seeds_a_day: Vec<f64> = Vec::new();
     for c in facility_counts.commitments() {
         let making: Vec<&ProductionItem> = items.iter().filter(|r| made_item(&r.name, &all) == c.item).collect();
         let runnable: Vec<&ProductionItem> =
-            making.iter().copied().filter(|r| usable(r, facility_counts, module_levels) && environment_owned(r)).collect();
+            making.iter().copied().filter(|r| usable(r, facility_counts, module_levels) && environment_owned(r, facility_counts)).collect();
         let seeds = if c.kind == CommitmentKind::Units && !runnable.is_empty() {
             runnable
                 .iter()
@@ -433,6 +424,54 @@ pub fn commitment_status(items: &[ProductionItem], facility_counts: &FacilityCou
         }
     }
     statuses
+}
+
+/// Whether a building here provides the growing environment `recipe` wants, if it wants one (a crop
+/// with a slower uncovered variant is covered by that).
+fn environment_owned(recipe: &ProductionItem, facility_counts: &FacilityCounts) -> bool {
+    let Some(environment) = recipe.environment.as_deref() else { return true };
+    !ENVIRONMENT_GATED_FACILITIES.iter().any(|(f, _)| *f == recipe.facility)
+        || ENVIRONMENT_BUILDINGS
+            .iter()
+            .any(|(building, modes)| modes.contains(&environment) && facility_counts.get_count(building) > 0)
+}
+
+/// The first item in `item`'s ingredient chain, itself included, that nothing here can make, or
+/// `None` if the whole chain can be made.
+pub fn missing_in_chain(items: &[ProductionItem], facility_counts: &FacilityCounts, module_levels: &ModuleLevels, item: &str) -> Option<String> {
+    let all: HashMap<&str, &ProductionItem> = items.iter().map(|i| (i.name.as_str(), i)).collect();
+    let mut missing = None;
+    for recipe in items.iter().filter(|r| made_item(&r.name, &all) == item) {
+        if !usable(recipe, facility_counts, module_levels) || !environment_owned(recipe, facility_counts) {
+            continue;
+        }
+        let short = recipe
+            .raw_materials
+            .iter()
+            .flatten()
+            .find_map(|input| missing_in_chain(items, facility_counts, module_levels, input));
+        if short.is_none() {
+            return None;
+        }
+        missing = missing.or(short);
+    }
+    Some(missing.unwrap_or_else(|| item.to_string()))
+}
+
+/// Every recipe that processes ingredients in `orders`' chains, by base name, `orders` included.
+pub fn processing_chain(items: &[ProductionItem], orders: &[String]) -> std::collections::HashSet<String> {
+    let all: HashMap<&str, &ProductionItem> = items.iter().map(|i| (i.name.as_str(), i)).collect();
+    let mut chain = std::collections::HashSet::new();
+    let mut open: Vec<&str> = orders.iter().map(String::as_str).collect();
+    while let Some(item) = open.pop() {
+        for recipe in items.iter().filter(|r| made_item(&r.name, &all) == item) {
+            let Some(inputs) = &recipe.raw_materials else { continue };
+            if chain.insert(crate::models::base_item_name(&recipe.name).to_string()) {
+                open.extend(inputs.iter().map(String::as_str));
+            }
+        }
+    }
+    chain
 }
 
 /// Units of `plan` busy making `item`, in any variant: each recipe's rate times its time per batch.
@@ -491,7 +530,8 @@ fn build_model<'a>(
     for &recipe in &recipes {
         let rate = model.add(points(recipe) - seed_cost(recipe), (0.0, f64::INFINITY), false, VarKind::Rate(recipe));
         let max = facility_counts.get_count(&recipe.facility) as f64;
-        let units = model.add(0.0, (0.0, max), !takes_turns(recipe), VarKind::Units(recipe));
+        let whole = !takes_turns(recipe) && !facility_counts.alternates(recipe);
+        let units = model.add(0.0, (0.0, max), whole, VarKind::Units(recipe));
         model.constrain(vec![(rate, recipe.production_time), (units, -1.0)], ComparisonOp::Le, 0.0);
         rate_of.push((recipe, rate));
         units_of.push((recipe, units));
@@ -626,17 +666,29 @@ fn build_model<'a>(
 
     // Owned units per facility, by level: a recipe needing level L can only use units at L or
     // above, and higher-level units can run lower-level recipes too.
-    let mut by_facility: BTreeMap<&str, Vec<(u32, usize)>> = BTreeMap::new();
-    for &(recipe, units) in &units_of {
-        by_facility.entry(recipe.facility.as_str()).or_default().push((recipe.facility_level, units));
+    // Recipes that alternate (see `FacilityCounts::set_alternating`) fit in any machine's spare
+    // time, so where there are some, whole units and the time everything takes are held separately.
+    let mut by_facility: BTreeMap<&str, Vec<(&ProductionItem, usize, usize)>> = BTreeMap::new();
+    for (&(recipe, units), &(_, rate)) in units_of.iter().zip(&rate_of) {
+        by_facility.entry(recipe.facility.as_str()).or_default().push((recipe, units, rate));
     }
     for (&facility, entries) in &by_facility {
-        let mut levels: Vec<u32> = entries.iter().map(|(l, _)| *l).collect();
+        let mut levels: Vec<u32> = entries.iter().map(|(r, _, _)| r.facility_level).collect();
         levels.sort_unstable();
         levels.dedup();
+        let alternating = entries.iter().any(|(r, _, _)| facility_counts.alternates(r));
         for level in levels {
-            let terms: Vec<(usize, f64)> = entries.iter().filter(|(l, _)| *l >= level).map(|(_, v)| (*v, 1.0)).collect();
-            model.constrain(terms, ComparisonOp::Le, facility_counts.capacity_at_level(facility, level) as f64);
+            let owned = facility_counts.capacity_at_level(facility, level) as f64;
+            let at_level = || entries.iter().filter(|(r, _, _)| r.facility_level >= level);
+            let units: Vec<(usize, f64)> =
+                at_level().filter(|(r, _, _)| !facility_counts.alternates(r)).map(|(_, units, _)| (*units, 1.0)).collect();
+            if !units.is_empty() {
+                model.constrain(units, ComparisonOp::Le, owned);
+            }
+            if alternating {
+                let time = at_level().map(|(r, _, rate)| (*rate, r.production_time)).collect();
+                model.constrain(time, ComparisonOp::Le, owned);
+            }
         }
     }
 
@@ -1109,23 +1161,26 @@ pub fn solve_relaxed(
 }
 
 fn plan_from(model: &Model, value: f64, upper_bound: f64, proven_optimal: bool, nodes: u32, values: &[f64], _root: f64) -> ExactPlan {
-    let mut recipe_rates = BTreeMap::new();
+    let mut recipe_rates: BTreeMap<String, f64> = BTreeMap::new();
     let mut units = BTreeMap::new();
     let mut sold = BTreeMap::new();
     let mut environment = Vec::new();
     let mut pairs: Vec<ExactPair> = Vec::new();
     let mut pace = None;
     let mut staffing = Vec::new();
-    for (kind, &v) in model.kinds.iter().zip(values) {
+    for (i, (kind, &v)) in model.kinds.iter().zip(values).enumerate() {
         match kind {
             VarKind::Pace => pace = Some(v),
+            // Recipes that share machines run on at least part of this many. Their unit variable can
+            // sit above what they need, so it's counted from the rate, which comes just before it.
+            VarKind::Units(recipe) if !model.integer[i] => {
+                if let Some(rate) = recipe_rates.get(&recipe.name) {
+                    units.insert(recipe.name.clone(), ((rate * recipe.production_time - 1e-6).ceil().max(1.0)) as u32);
+                }
+            }
             VarKind::Staff { building, member } if v > 1e-9 => staffing.push((building.clone(), *member, v)),
             VarKind::Rate(recipe) if v > 1e-9 => {
                 recipe_rates.insert(recipe.name.clone(), v);
-            }
-            VarKind::Units(recipe) if takes_turns(recipe) && v > 1e-9 => {
-                // The units it runs on at least part of the time.
-                units.insert(recipe.name.clone(), ((v - 1e-6).ceil().max(1.0)) as u32);
             }
             VarKind::Units(recipe) if v > 0.5 => {
                 units.insert(recipe.name.clone(), v.round() as u32);
@@ -1205,6 +1260,8 @@ pub fn check_plan(
     let mut plots_needing: HashMap<(&str, &str), u32> = HashMap::new();
     // Units in use per facility and level; a recipe taking turns counts only its share of time.
     let mut units_at: HashMap<&str, Vec<(u32, f64)>> = HashMap::new();
+    // Time in use where recipes alternate, which fits in the spare time of the units above.
+    let mut time_at: HashMap<&str, Vec<(u32, f64)>> = HashMap::new();
     for (name, &rate) in &plan.recipe_rates {
         let recipe = all.get(name.as_str()).ok_or(format!("unknown recipe {name}"))?;
         if !facility_counts.can_produce(&recipe.facility, recipe.facility_level) {
@@ -1219,8 +1276,12 @@ pub fn check_plan(
         if rate * recipe.production_time > units as f64 + TOLERANCE {
             return Err(format!("{name} runs {rate}/s but has {units} units at {}s each", recipe.production_time));
         }
-        let in_use = if takes_turns(recipe) { rate * recipe.production_time } else { units as f64 };
-        units_at.entry(recipe.facility.as_str()).or_default().push((recipe.facility_level, in_use));
+        let time = rate * recipe.production_time;
+        time_at.entry(recipe.facility.as_str()).or_default().push((recipe.facility_level, time));
+        if !facility_counts.alternates(recipe) {
+            let in_use = if takes_turns(recipe) { time } else { units as f64 };
+            units_at.entry(recipe.facility.as_str()).or_default().push((recipe.facility_level, in_use));
+        }
         if let Some(environment) = recipe.environment.as_deref() {
             *plots_needing.entry((recipe.facility.as_str(), environment)).or_default() += units;
         }
@@ -1290,7 +1351,7 @@ pub fn check_plan(
             return Err(format!("{item} is used or sold faster than it's made (short {:.6}/s)", -left));
         }
     }
-    for (facility, entries) in &units_at {
+    for (facility, entries) in units_at.iter().chain(&time_at) {
         for &(level, _) in entries {
             let needed: f64 = entries.iter().filter(|(l, _)| *l >= level).map(|(_, u)| u).sum();
             let owned = facility_counts.capacity_at_level(facility, level);
@@ -1724,10 +1785,14 @@ pub fn to_production_plan(
         }
         // Recipes taking turns share units, so what's in use is their combined time.
         let shared: Vec<&str> = rows.iter().filter(|(r, _, _)| takes_turns(r)).map(|(r, _, _)| r.name.as_str()).collect();
-        let shared_time: f64 = rows.iter().filter(|(r, _, _)| takes_turns(r)).map(|(r, _, rate)| rate * r.production_time).sum();
-        let used: u32 = rows.iter().filter(|(r, _, _)| !takes_turns(r)).map(|(_, u, _)| u).sum::<u32>()
-            + ((shared_time - 1e-6).ceil().max(0.0) as u32);
-        let used = used.min(owned);
+        let time_of = |turns: bool| -> f64 {
+            rows.iter().filter(|(r, _, _)| !turns || takes_turns(r)).map(|(r, _, rate)| rate * r.production_time).sum()
+        };
+        let whole = |time: f64| (time - 1e-6).ceil().max(0.0) as u32;
+        let used: u32 = rows.iter().filter(|(r, _, _)| !takes_turns(r) && !facility_counts.alternates(r)).map(|(_, u, _)| u).sum::<u32>()
+            + whole(time_of(true));
+        // Recipes that alternate fill spare time first, then units of their own.
+        let used = used.max(whole(time_of(false))).min(owned);
         for (recipe, units, rate) in rows {
             let mut reason = uses_of(recipe);
             if takes_turns(recipe) {

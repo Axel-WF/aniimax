@@ -371,10 +371,13 @@ self.onmessage = async (event) => {
                 }
             } catch (error) {
                 fallbackReason = error && error.message ? error.message : String(error);
-                // The backup planner doesn't know the player's roster or their Planting and
-                // Crafting picks, so a plan with either stops here rather than drop them.
+                // The backup planner can't honor daily orders, roster limits or manual picks.
                 const input = JSON.parse(payload);
-                if (input.aniimo?.startsWith('roster')) {
+                if (input.forced_event_recipes?.length) {
+                    console.warn('Exact planner failed with forced event recipes:', error);
+                    result = JSON.stringify({ success: false, error: (await ready).forced_recipe_problem(payload)
+                        || 'No plan found for your forced event recipes. Check your Aniimo and your daily seed budget, or remove a recipe.' });
+                } else if (input.aniimo?.startsWith('roster')) {
                     console.warn('Exact planner failed on a roster:', error);
                     result = JSON.stringify({ success: false, error: `No plan found with these Aniimo: ${fallbackReason}.` });
                 } else if (input.commitments?.length) {

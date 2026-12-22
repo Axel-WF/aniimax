@@ -39,6 +39,7 @@ The recipe tables have been checked locally on desktop and mobile. Some source v
 - **Starfrost Ode** recipes and event planning. Joy Points count every season item you get, sold or not, plus each batch of seeds bought; Frostpine Needles bring their Woodland's Wood Blocks.
 - **Magical Wonder Night** and **Harvest Moon Festival** historical recipes and reference data.
 - Event-specific production goals, seed budgets, and related planning options.
+- **Force event recipe** under **Seasonal event** sets aside one batch per selected recipe each day for orders. Their ingredients are planned too. When orders need more recipes than you have machines for, the plan lists which products to alternate on the same machine.
 
 Ended events are retained for reference; their availability for live optimization depends on the event settings.
 

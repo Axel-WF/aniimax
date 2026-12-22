@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Aniimax - Aniimo Production Optimizer</title>
-    <link rel="stylesheet" href="style.css?v=electric-auto-2">
+    <link rel="stylesheet" href="style.css?v=event-orders-1">
     <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 </head>
 <body>
@@ -210,6 +210,14 @@
                         </div>
                         <p class="assume-title">Recipe Notes</p>
                         <div class="special-grid" id="season-notes"></div>
+                        <div class="input-field forced-recipes">
+                            <label for="season-force-recipe">Force event recipe</label>
+                            <p class="hint small" id="season-force-help">Select each daily order to set aside one batch per day. Remove it when the order changes.</p>
+                            <select id="season-force-recipe" aria-describedby="season-force-help season-force-warning"><option value="">Choose a seasonal recipe</option></select>
+                            <div class="skip-chips" id="season-forced-chips"></div>
+                            <p class="hint small" id="season-force-warning" role="status" aria-live="polite" hidden></p>
+                            <div class="hint small" id="season-force-notice" role="status" aria-live="polite" hidden></div>
+                        </div>
                     </div>
                 </div>
 
@@ -288,7 +296,7 @@
                         <p class="plan-unverified" id="plan-unverified" style="display: none;"></p>
                         <p class="plan-skipped" id="plan-skipped" style="display: none;"></p>
                         <div class="plan-committed" id="plan-committed" style="display: none;">
-                            <p class="plan-committed-title">Your Planting and Crafting picks</p>
+                            <p class="plan-committed-title">Your picks and daily orders</p>
                             <ul id="plan-committed-list"></ul>
                         </div>
                     </div>
@@ -631,6 +639,6 @@
             }
         });
     </script>
-    <script type="module" src="app.js?v=electric-auto-2"></script>
+    <script type="module" src="app.js?v=event-orders-1"></script>
 </body>
 </html>

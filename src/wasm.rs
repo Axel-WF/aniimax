@@ -747,6 +747,9 @@ pub struct JsPlanInput {
     /// "units": 2}]` for two Farmland plots of strawberries (see [`crate::models::Commitment`]).
     #[serde(default)]
     pub commitments: Vec<JsCommitment>,
+    /// Season recipes that must run at least one batch per day.
+    #[serde(default)]
+    pub forced_event_recipes: Vec<String>,
 }
 
 /// One of [`JsPlanInput::commitments`]: `{"item", "units"}` for plots or machines kept busy on
@@ -1391,6 +1394,34 @@ pub fn find_plan(input_json: &str, on_progress: Option<js_sys::Function>) -> Str
     }
 }
 
+/// Why a daily order can't be made, naming what its missing ingredient needs.
+fn missing_ingredient_message(order: &str, missing: &str) -> String {
+    let title = |name: &str| {
+        name.split('_')
+            .map(|word| word.chars().take(1).flat_map(char::to_uppercase).chain(word.chars().skip(1)).collect::<String>())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let mut recipes = get_embedded_items();
+    recipes.extend(crate::data::SEASON_FILES.iter().flat_map(|(id, _)| embedded_season_items(id)));
+    let needs = recipes.iter().find(|r| r.name == missing).map_or(String::new(), |r| match r.environment.as_deref() {
+        Some(environment) => format!("{} level {} with {environment} cover", r.facility, r.facility_level),
+        None => format!("{} level {}", r.facility, r.facility_level),
+    });
+    format!("{} can't be made: nothing you have makes {}. It needs {needs}, and can't be in your skipped recipes.", title(order), title(missing))
+}
+
+/// Why the input's daily orders can't be made at all, or an empty string if their whole ingredient
+/// chains can.
+#[wasm_bindgen]
+pub fn forced_recipe_problem(input_json: &str) -> String {
+    PreparedInput::from_json(input_json)
+        .err()
+        .and_then(|error| serde_json::from_str::<serde_json::Value>(&error).ok())
+        .and_then(|error| error["error"].as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
 /// With "prioritize byproducts" on, the exact planner first finds the most of each byproduct the
 /// facilities can make: one model per byproduct, `[{"resource", "lp", "variables", "tiebreak"}]` (see
 /// [`exact_problem`] for the format). The caller solves each and passes
@@ -1750,9 +1781,7 @@ impl PreparedInput {
         let requirements = embedded_aniimo_requirements();
         let grower_steps = embedded_grower_steps();
         let mut facility_counts = facility_counts;
-        facility_counts.set_commitments(
-            input.commitments.iter().filter_map(JsCommitment::commitment).collect(),
-        );
+        let mut commitments: Vec<_> = input.commitments.iter().filter_map(JsCommitment::commitment).collect();
         let mut crew = match (input.aniimo.as_deref(), &input.roster) {
             (Some(name), Some(roster)) if name.starts_with("roster") => Some(roster.crew()),
             _ => None,
@@ -1769,6 +1798,18 @@ impl PreparedInput {
         let included = |item: &ProductionItem| !input.exclude.iter().any(|name| name == crate::models::base_item_name(&item.name));
         items.retain(included);
         electric.retain(included);
+        for name in &input.forced_event_recipes {
+            let Some(item) = items.iter().find(|item| item.name == *name && item.season.is_some()) else {
+                return Err(error(format!("Unavailable forced event recipe: {name}")));
+            };
+            // Commitments reserve output units, not machine time. One harvest can yield many units.
+            let amount = f64::from(item.yield_amount);
+            if let Some(existing) = commitments.iter_mut().find(|c| c.item == *name && c.kind == crate::models::CommitmentKind::PerDay) {
+                existing.amount = existing.amount.max(amount);
+            } else {
+                commitments.push(crate::models::Commitment { item: name.clone(), amount, kind: crate::models::CommitmentKind::PerDay });
+            }
+        }
         match (&crew, &setup) {
             (Some(crew), _) => {
                 items = crate::models::crew_variants(items, crew, &requirements, &grower_steps);
@@ -1777,7 +1818,15 @@ impl PreparedInput {
             (None, Some(setup)) => requirements.apply(setup, &mut items),
             (None, None) => workers_from(&input.workers).apply(&requirements, &mut items),
         }
+        facility_counts.set_commitments(commitments);
         items.extend(electric);
+        // Ordinary unavailable picks can be ignored; a daily order must never be dropped.
+        for order in &input.forced_event_recipes {
+            if let Some(missing) = crate::exact::missing_in_chain(&items, &facility_counts, &module_levels, order) {
+                return Err(error(missing_ingredient_message(order, &missing)));
+            }
+        }
+        facility_counts.set_alternating(crate::exact::processing_chain(&items, &input.forced_event_recipes));
         Ok(PreparedInput { input, facility_counts, module_levels, items, setup, crew, requirements, grower_steps })
     }
 
@@ -2138,6 +2187,60 @@ pub fn get_all_items() -> String {
 #[cfg(test)]
 mod tests {
     use super::{embedded_aniimo_requirements, embedded_grower_steps, get_embedded_items};
+
+    #[test]
+    fn forced_event_recipe_reserves_one_harvest_and_respects_larger_picks() {
+        let input = serde_json::json!({
+            "season": "starfrost_ode", "forced_event_recipes": ["baby_ginger", "pine_needle_dye"],
+            "commitments": [{"item": "pine_needle_dye", "per_day": 3}],
+            "facilities": {"Farmland": [{"count": 1, "level": 1}], "Heat Furnace": [{"count": 1, "level": 1}],
+                           "Woodland": [{"count": 1, "level": 1}], "Sunlamp": [{"count": 1, "level": 1}],
+                           "Well": [{"count": 1, "level": 2}], "Carousel Mill": [{"count": 1, "level": 1}]}
+        });
+        let prepared = super::PreparedInput::from_json(&input.to_string()).unwrap();
+        let picks = prepared.facility_counts.commitments();
+        assert_eq!(picks.iter().filter(|c| c.item == "baby_ginger").map(|c| c.amount).sum::<f64>(), 8.0);
+        assert_eq!(picks.iter().filter(|c| c.item == "pine_needle_dye").map(|c| c.amount).sum::<f64>(), 3.0);
+    }
+
+    #[test]
+    fn forced_event_recipe_rejects_insufficient_machines() {
+        let input = serde_json::json!({"season": "starfrost_ode", "forced_event_recipes": ["pine_needle_dye"],
+            "facilities": {"Carousel Mill": [{"count": 0, "level": 1}]}});
+        let error = super::PreparedInput::from_json(&input.to_string()).err().expect("no mill available");
+        assert!(error.contains("nothing you have makes Pine Needle Dye. It needs Carousel Mill level 1"), "{error}");
+    }
+
+    #[test]
+    fn forced_event_recipe_names_the_ingredient_nothing_can_make() {
+        let input = serde_json::json!({"season": "starfrost_ode", "forced_event_recipes": ["gingerbread_man"],
+            "facilities": {"Claw Game Cooker": [{"count": 1, "level": 1}], "Simmering Pot": [{"count": 0, "level": 3}],
+                "Blazing Stove": [{"count": 1, "level": 1}], "Carousel Mill": [{"count": 1, "level": 1}],
+                "Farmland": [{"count": 9, "level": 4}], "Heat Furnace": [{"count": 1, "level": 1}]}});
+        let error = super::forced_recipe_problem(&input.to_string());
+        assert!(error.starts_with("Gingerbread Man can't be made: nothing you have makes Rock Candy. It needs Simmering Pot level 3"), "{error}");
+    }
+
+    #[test]
+    fn forced_event_chain_alternates_on_one_machine() {
+        // The Stocking, Cotton Fabric and Cotton Thread are all made on the loom; both dyes on the mill.
+        let input = serde_json::json!({"season": "starfrost_ode", "forced_event_recipes": ["gingerbread_man_stocking"],
+            "facilities": {"Joy Wheel Loom": [{"count": 1, "level": 2}], "Carousel Mill": [{"count": 1, "level": 1}],
+                "Farmland": [{"count": 6, "level": 5}], "Woodland": [{"count": 4, "level": 5}], "Well": [{"count": 1, "level": 4}],
+                "Heat Furnace": [{"count": 1, "level": 1}], "Sunlamp": [{"count": 1, "level": 1}]}});
+        let mut prepared = super::PreparedInput::from_json(&input.to_string()).unwrap();
+        let keep = ["gingerbread_man_stocking", "cotton_fabric", "cotton_thread", "cotton", "pine_needle_dye", "ginger_dye",
+            "frostpine_needles", "baby_ginger", "fresh_water", "wool", "milled_rice", "rice"];
+        prepared.items.retain(|i| keep.contains(&crate::models::base_item_name(&i.name)));
+        let (items, counts, modules) = (&prepared.items, &prepared.facility_counts, &prepared.module_levels);
+        let plan = crate::exact::solve_exact(items, "coins", counts, modules, crate::exact::Goal::Earn { floors: &[] },
+            Some(std::time::Duration::from_secs(20)), None).expect("one loom is enough");
+        crate::exact::check_plan(&plan, items, "coins", counts, modules, None).unwrap();
+        assert!(plan.recipe_rates["gingerbread_man_stocking"] * 86_400.0 >= 1.0 - 1e-3);
+        for made in ["cotton_fabric", "cotton_thread", "pine_needle_dye", "ginger_dye"] {
+            assert!(plan.recipe_rates.contains_key(made), "{made} missing from {:?}", plan.recipe_rates);
+        }
+    }
 
     #[test]
     fn electric_mine_uses_only_its_owned_tier_and_reserves_its_generator_worker() {

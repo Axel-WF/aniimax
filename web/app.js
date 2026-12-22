@@ -12,6 +12,7 @@ import {
 } from './facility-config.js?v=electric-auto-2';
 import { allocateTurnFacilities, redistributeTurnFacilityRows } from './turn-jobs.js';
 import { createShareUrl, readShareHash, urlWithoutShare } from './share-config.js';
+import { alternatingMachines, forcedRecipeFacilityDemand, sharedForcedFacilities } from './forced-event.js';
 
 let wasmReady = false;
 
@@ -319,6 +320,7 @@ function attachFacilityTierHandlers() {
             tier.level = numberOrDefault(e.target.value, 1);
         }
         renderCommitmentWarnings();
+        renderForcedEventRecipes();
         saveInputsToStorage();
     });
 
@@ -331,6 +333,7 @@ function attachFacilityTierHandlers() {
             tiers.push({ count: 1, level: nextLevel });
             renderTierRows(name);
             renderCommitmentWarnings();
+            renderForcedEventRecipes();
             saveInputsToStorage();
             return;
         }
@@ -343,6 +346,7 @@ function attachFacilityTierHandlers() {
             facilityTiers[name].splice(idx, 1);
             renderTierRows(name);
             renderCommitmentWarnings();
+            renderForcedEventRecipes();
             saveInputsToStorage();
         }
     });
@@ -445,7 +449,7 @@ function initFacilityTiers(data) {
 }
 
 function currentConfig() {
-    const data = { electricEnabled: document.getElementById("electric-on").checked, electricGenerators, electricPoles, facilityTiers, levelUpStock, skippedRecipes: [...skippedRecipes], unlockedSpecial: [...unlockedSpecial], priorities: priorityOrder, aniimoLevels, roster, commitments, seasonBudgets };
+    const data = { electricEnabled: document.getElementById("electric-on").checked, electricGenerators, electricPoles, facilityTiers, levelUpStock, skippedRecipes: [...skippedRecipes], unlockedSpecial: [...unlockedSpecial], priorities: priorityOrder, aniimoLevels, roster, commitments, seasonBudgets, forcedEventRecipesBySeason };
     getPersistedFieldIds().forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
@@ -500,6 +504,11 @@ function loadInputsFromStorage(data) {
     if (!data) return;
     if (data.levelUpStock && typeof data.levelUpStock === 'object') levelUpStock = { ...data.levelUpStock };
     if (Array.isArray(data.skippedRecipes)) skippedRecipes = new Set(data.skippedRecipes.filter(n => typeof n === 'string'));
+    if (data.forcedEventRecipesBySeason && typeof data.forcedEventRecipesBySeason === 'object') {
+        forcedEventRecipesBySeason = Object.fromEntries(Object.entries(data.forcedEventRecipesBySeason)
+            .filter(([id, names]) => SEASONS.some(s => s.id === id) && Array.isArray(names))
+            .map(([id, names]) => [id, [...new Set(names.filter(n => typeof n === 'string'))]]));
+    }
     if (Array.isArray(data.unlockedSpecial)) unlockedSpecial = new Set(data.unlockedSpecial.filter(n => typeof n === 'string'));
     loadCommitments(data.commitments);
     if (data.seasonBudgets && typeof data.seasonBudgets === 'object') {
@@ -1106,7 +1115,8 @@ function tripsPerUnit(step) {
 // Whether a crop needs a growing environment: grown without one, a building's temperature
 // would change it. Crops that need none grow the same anywhere.
 const needsEnvironment = item => !!recipeFor(item)?.environment;
-const takesTurns = step => step.status === 'producing' && !!recipeFor(step.item_name)?.turns;
+const takesTurns = step => step.status === 'producing'
+    && (!!recipeFor(step.item_name)?.turns || !!planContext?.forcedChain.has(step.item_name));
 
 // The plan as pieces for `layOut`: environment blocks, then one piece per other facility unit,
 // then whatever the player owns that the plan doesn't use.
@@ -2157,6 +2167,12 @@ const seasonPriorities = {};
 // Kept apart so one event's budget is never read as another's: 500 Moonray Wheat isn't 500 Weird
 // Jelly Beans.
 let seasonBudgets = {};
+// Canonical recipe names that must each produce at least one batch per day for their event.
+let forcedEventRecipesBySeason = {};
+
+function dailyOrders() {
+    return forcedEventRecipesBySeason[activeSeasonId()] || [];
+}
 
 // The picked season's currency a day the player can spend on seeds, or `null` when blank (no limit).
 function seasonCurrencyPerDay() {
@@ -2204,12 +2220,58 @@ function renderSeason() {
             <input type="checkbox" data-special="${r.name}"${unlockedSpecial.has(r.name) ? ' checked' : ''}>
             <span>${prettyItem(r.name)}</span>
         </label>`).join('');
+    renderForcedEventRecipes();
 }
 
 function initSeasonSelect() {
     const select = document.getElementById('season-event');
     select.innerHTML = SEASONS.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
     select.value = runningSeason()?.id ?? SEASONS[0]?.id ?? '';
+}
+
+function renderForcedEventRecipes() {
+    const seasonId = activeSeasonId();
+    if (!seasonId || !recipeIndex.length) return;
+    const select = document.getElementById('season-force-recipe');
+    const recipes = recipeIndex.filter(r => r.season === seasonId);
+    const orders = dailyOrders().filter(name => recipes.some(r => r.name === name));
+    forcedEventRecipesBySeason[seasonId] = orders;
+    select.replaceChildren(new Option('Choose a seasonal recipe', ''));
+    for (const recipe of recipes) {
+        if (!orders.includes(recipe.name)) select.add(new Option(recipeLabel(recipe), recipe.name));
+    }
+    document.getElementById('season-forced-chips').innerHTML = orders.map(name => {
+        const recipe = recipeFor(name);
+        return `<span class="skip-chip">${escapeText(prettyItem(name))}${recipe ? ` <span class="skip-chip-facility">${escapeText(recipe.facility)}</span>` : ''}<button type="button" data-unforce="${escapeText(name)}" aria-label="Remove ${escapeText(prettyItem(name))}" title="Remove">✕</button></span>`;
+    }).join('');
+    const warning = forcedEventRecipeWarning();
+    const node = document.getElementById('season-force-warning');
+    node.textContent = warning;
+    node.hidden = !warning;
+    const shared = warning ? [] : sharedForcedFacilities(orders, recipeIndex, ownedFacilities());
+    const notice = document.getElementById('season-force-notice');
+    notice.hidden = shared.length === 0;
+    notice.innerHTML = shared.map(({ facility, names, available }) =>
+        `<p>${escapeText(`${facility} makes ${names.length} of the recipes your daily orders need, but you have ${available}. Alternate between ${names.map(prettyItem).join(', ')} on the same machine to make them all.`)}</p>`).join('');
+}
+
+// The facilities the next plan is for, as tiers by facility name.
+function ownedFacilities() {
+    return isSimpleMode() ? simpleSetup(selectedHomeLevel()).facilities : facilityTiers;
+}
+
+function forcedEventRecipeWarning() {
+    const orders = dailyOrders();
+    if (!orders.length) return '';
+    const none = sharedForcedFacilities(orders, recipeIndex, ownedFacilities()).find(need => need.available === 0);
+    if (none) {
+        return `You have no ${none.facility} at level ${none.level} or higher, which your daily orders need for ${none.names.map(prettyItem).join(', ')}. Add or upgrade one, or remove an order.`;
+    }
+    const needed = [...forcedRecipeFacilityDemand(orders, recipeIndex).values()].flatMap(names => [...names]);
+    const locked = currentSeason().recipeNotes.filter(r => needed.includes(r.name) && !unlockedSpecial.has(r.name));
+    if (locked.length) return `Check the Recipe Notes for ${locked.map(r => prettyItem(r.name)).join(', ')} above if you own them, or remove the order.`;
+    const skipped = needed.find(name => skippedRecipes.has(name));
+    return skipped ? `${prettyItem(skipped)} is needed by a daily order but is in Recipes to skip. Remove it from the skip list before solving.` : '';
 }
 
 function attachSeasonHandlers() {
@@ -2236,11 +2298,25 @@ function attachSeasonHandlers() {
         if (lastPlanInput || progress) clearPlanResults();
         saveInputsToStorage();
     });
+    document.getElementById('season-force-recipe').addEventListener('change', e => {
+        if (!e.target.value) return;
+        forcedEventRecipesBySeason[activeSeasonId()] = [...dailyOrders(), e.target.value];
+        refresh();
+        saveInputsToStorage();
+    });
+    document.getElementById('season-forced-chips').addEventListener('click', (e) => {
+        const name = e.target.closest('[data-unforce]')?.dataset.unforce;
+        if (!name) return;
+        forcedEventRecipesBySeason[activeSeasonId()] = dailyOrders().filter(n => n !== name);
+        refresh();
+        saveInputsToStorage();
+    });
     document.getElementById('season-notes').addEventListener('change', (e) => {
         const name = e.target.dataset.special;
         if (!name) return;
         if (e.target.checked) unlockedSpecial.add(name); else unlockedSpecial.delete(name);
         if (lastPlanInput || progress) clearPlanResults();
+        renderForcedEventRecipes();
         saveInputsToStorage();
     });
 }
@@ -2296,6 +2372,7 @@ async function loadRecipeIndex() {
         renderRecipeOptions();
         renderSkippedRecipes();
         renderCommitments();
+        renderForcedEventRecipes();
     } catch (error) {
         console.warn('Could not load the recipe list:', error);
     }
@@ -2325,6 +2402,7 @@ function renderSkippedRecipes() {
 function setSkipped(name, skipped) {
     if (skipped) skippedRecipes.add(name); else skippedRecipes.delete(name);
     renderSkippedRecipes();
+    renderForcedEventRecipes();
     saveInputsToStorage();
 }
 
@@ -2572,6 +2650,8 @@ function loadCommitments(saved) {
 // The plan's report on each pick (see `JsCommitmentReport` in wasm.rs), under the rate.
 function renderPlanCommitments(plan) {
     const reports = plan.commitments || [];
+    const alternating = planContext?.forced.size
+        ? alternatingMachines(plan.coin_items || [], plannedUnits(plan), [...planContext.forced], recipeIndex) : [];
     document.getElementById('plan-committed').style.display = reports.length ? 'block' : 'none';
     document.getElementById('plan-committed-list').innerHTML = reports.map(r => {
         const name = escapeText(prettyItem(r.item));
@@ -2586,10 +2666,18 @@ function renderPlanCommitments(plan) {
                 what = `${what} for about ${Math.round(100 * r.held / r.amount)}% of the day (your season seeds a day don't cover more)`;
             }
         } else {
-            what = `${formatNumber(r.amount)} a day, set aside`;
+            what = planContext?.forced.has(r.item) ? `${formatNumber(r.amount)} a day set aside for daily orders` : `${formatNumber(r.amount)} a day, set aside`;
         }
         return `<li class="${r.possible ? '' : 'unmet'}"><span>${name}</span> · <span>${escapeText(what)}</span></li>`;
-    }).join('');
+    }).join('') + alternating.map(({ facility, items }) =>
+        `<li class="alternate">${escapeText(`${facility}: alternate between ${items.map(prettyItem).join(', ')} on the same machine`)}</li>`).join('');
+}
+
+// How many units of a facility `plan` has to hand out, less any it runs on electricity, which have
+// rows of their own.
+function plannedUnits(plan) {
+    return facility => facility.includes(' / E') ? 1
+        : tierCount(lastPlanInput?.facilities?.[facility]) - (plan.electrical?.electric_units.filter(u => u.facility === facility).length || 0);
 }
 
 // --- Strategy ----------------------------------------------------------------------------
@@ -3115,7 +3203,7 @@ function renderSummary(plan) {
     const untilHead = levelUp ? `Until RV ${planContext.target}` : null;
     const season = plan.season_points > 1e-12 ? planSeason() : null;
     const daily = perSecond => formatRate(perSecond * SECONDS_PER_DAY);
-    const hourly = perSecond => perSecond * SECONDS_PER_HOUR >= 0.05 ? formatRate(perSecond * SECONDS_PER_HOUR) : '—';
+    const hourly = perSecond => perSecond * SECONDS_PER_HOUR >= 0.01 ? formatRate(perSecond * SECONDS_PER_HOUR) : '—';
 
     const seedCoins = seeds.reduce((sum, s) => sum + s.perSecond * s.cost, 0);
     const seedSeason = seeds.reduce((sum, s) => sum + s.perSecond * s.seasonCost, 0);
@@ -3173,7 +3261,7 @@ function renderSummary(plan) {
         );
     }
 
-    const shown = items.filter(i => i.made * SECONDS_PER_HOUR >= 0.05)
+    const shown = items.filter(i => i.made * SECONDS_PER_HOUR >= 0.01)
         .sort((a, b) => Number(a.processed) - Number(b.processed) || b.made - a.made);
     document.getElementById('summary-resources').hidden = shown.length === 0;
     // During a season, the points each resource brings in; what the items don't account for comes
@@ -3542,6 +3630,7 @@ function getPlanInputValues() {
             level_up: levelUpInput(),
             level_up_strategy: isLevelUpStrategy(),
             exclude: excludedRecipes(),
+            forced_event_recipes: dailyOrders(),
             season: activeSeasonId(),
             season_currency_per_day: seasonCurrencyPerDay(),
             commitments: commitmentsInput(),
@@ -3572,6 +3661,7 @@ function getPlanInputValues() {
         level_up: levelUpInput(),
         level_up_strategy: isLevelUpStrategy(),
         exclude: excludedRecipes(),
+        forced_event_recipes: dailyOrders(),
         season: activeSeasonId(),
         season_currency_per_day: seasonCurrencyPerDay(),
         commitments: commitmentsInput(),
@@ -3860,7 +3950,7 @@ function planRows(rows) {
                     <tr class="status-${step.status}">
                         <td data-label="Facility">${step.facility}</td>
                         <td data-label="Count">${step.facility_count}</td>
-                        <td data-label="Producing">${step.item_name ? prettyItem(step.item_name) : '-'}${unverifiedRowKeys.has(`${step.facility}|${step.item_name}`) ? '<span class="tag unverified" title="Not yet checked in game">unverified</span>' : ''}${pickedRow(step) ? '<span class="tag picked" title="You asked for this under Planting and Crafting">your pick</span>' : ''}${step.item_name && step.status === 'producing' && !pickedRow(step) ? `<button type="button" class="skip-row" data-skip="${step.item_name}" title="Can't make this? Skip it and plan again" aria-label="Skip ${prettyItem(step.item_name)} and plan again">✕</button>` : ''}</td>
+                        <td data-label="Producing">${step.item_name ? prettyItem(step.item_name) : '-'}${unverifiedRowKeys.has(`${step.facility}|${step.item_name}`) ? '<span class="tag unverified" title="Not yet checked in game">unverified</span>' : ''}${pickedRow(step) ? `<span class="tag picked" title="${(planContext?.forced?.has(madeItem(step.item_name)) ? 'Daily order: at least one batch every day' : 'You asked for this under Planting and Crafting')}">${planContext?.forced?.has(madeItem(step.item_name)) ? 'daily order' : 'your pick'}</span>` : ''}${step.item_name && step.status === 'producing' && !pickedRow(step) ? `<button type="button" class="skip-row" data-skip="${step.item_name}" title="Can't make this? Skip it and plan again" aria-label="Skip ${prettyItem(step.item_name)} and plan again">✕</button>` : ''}</td>
                         <td data-label="Aniimo">${aniimoLabel(step)}</td>
                         <td data-label="Why">${prettyReason(step.reason)}</td>
                     </tr>
@@ -4439,7 +4529,7 @@ function renderFacilityPlan(plan) {
     const container = document.getElementById('facility-plan-container');
     const steps = redistributeTurnFacilityRows(
         plan.coin_items || [],
-        facility => facility.includes(' / E') ? 1 : tierCount(lastPlanInput?.facilities?.[facility]) - (plan.electrical?.electric_units.filter(u=>u.facility===facility).length||0),
+        plannedUnits(plan),
         takesTurns
     );
 
@@ -4777,6 +4867,9 @@ async function runFindPlan() {
     stopLayout();
     if (pendingWorkerRequests.size > 0) restartWorker();
     try {
+        renderForcedEventRecipes();
+        const forcedWarning = forcedEventRecipeWarning();
+        if (forcedWarning) throw new Error(forcedWarning);
         const input = getPlanInputValues();
         lastPlanInput = input;
         planContext = {
@@ -4790,7 +4883,10 @@ async function runFindPlan() {
             skipped: [...skippedRecipes].sort((a, b) => prettyItem(a).localeCompare(prettyItem(b))),
             simple: isSimpleMode(),
             // Items the player picked under Planting and Crafting, tagged in the plan's tables.
-            committed: new Set(input.commitments.map(c => c.item)),
+            committed: new Set([...input.commitments.map(c => c.item), ...(input.forced_event_recipes || [])]),
+            forced: new Set(input.forced_event_recipes || []),
+            // Those and the processed ingredients they need, which may share a machine.
+            forcedChain: new Set([...forcedRecipeFacilityDemand(input.forced_event_recipes || [], recipeIndex).values()].flatMap(names => [...names])),
             // The season the plan used, if any, so its currency and points keep their names.
             season: input.season,
         };
